@@ -261,11 +261,11 @@ export function ShadowTab({
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <KpiCard label="Total Simulations" value={String(stats.total)} />
         <KpiCard
-          label="Complete Simulations"
+          label="Strict Repayment Passed"
           value={String(stats.succeeded)}
-          meta="Repaid in full"
+          meta="Loan repayment passed"
           tone={stats.succeeded > 0 ? 'positive' : 'neutral'}
-          tooltip="Complete simulation successful: the entire flash-loan sequence executed and repaid cleanly."
+          tooltip="Strict atomic simulation completed and the flash-loan repayment requirement passed. This does not mean the route was profitable; check the Profitable and Unprofitable metrics."
         />
         <KpiCard
           label="Reverted / Failed"

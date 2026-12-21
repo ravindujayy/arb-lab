@@ -257,6 +257,19 @@ export function ShadowTab({
         </div>
       )}
 
+      {/* Keep Auto Shadow's latest decision visible without opening Advanced Details. */}
+      {config.autoEnabled && meta.lastAutoSkipReason && (
+        <Panel className="px-4 py-3 border border-amber-500/25 bg-amber-500/5">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400 mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-amber-300">Why Auto Shadow skipped</p>
+              <p className="text-xs text-slate-300 mt-1 break-words">{meta.lastAutoSkipReason}</p>
+            </div>
+          </div>
+        </Panel>
+      )}
+
       {/* 6 clean KPI cards */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         <KpiCard label="Total Simulations" value={String(stats.total)} />

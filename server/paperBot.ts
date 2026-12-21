@@ -1566,13 +1566,16 @@ export class LocalPaperBot {
     const simulationsLastHour = this.state.shadowSimulations.filter(
       (s) => s.timestamp >= hourAgo
     ).length;
+    // The scanner's UI state also reflects Paper Validation controls. Auto Shadow
+    // has its own scheduler/RPC health state and must not appear paused just because
+    // Paper Validation is stopped or paused.
     const effectiveSchedulerState: ShadowSchedulerState = !this.state.shadowConfig.autoEnabled
       ? 'stopped'
       : this.schedulerState === 'error'
         ? 'error'
-        : scannerState !== 'connected'
+        : this.schedulerState === 'waiting_rpc'
           ? 'waiting_rpc'
-          : this.shadowTimer
+          : this.schedulerState === 'running' && this.shadowTimer
             ? 'running'
             : 'stopped';
     return {

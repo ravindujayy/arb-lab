@@ -4,8 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches:
-      - fix/auto-shadow-rpc-waiting
+    branches: [main]
 
 jobs:
   validate:

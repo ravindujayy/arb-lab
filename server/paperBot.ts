@@ -1208,9 +1208,27 @@ export class LocalPaperBot {
     }
     if (!candidate) {
       this.state.shadowLastAutoSkipReason =
-        'No fresh, block-consistent, router-supported route passed data-quality & liquidity gates.';
+        'No fresh, block-consistent, router-supported profitable opportunity passed data-quality & liquidity gates.';
       return;
     }
+
+    // Shadow auto execution must never deliberately select an estimated losing route.
+    // Reuse Paper's configured minimum net-profit threshold as a conservative scanner gate.
+    const minNetProfitUsdc = Math.max(0, this.state.paperConfig.minAutoNetProfitUsdc);
+    if (
+      candidate.status !== 'PROFITABLE (ESTIMATED)' ||
+      candidate.netUsdc === null ||
+      !Number.isFinite(candidate.netUsdc) ||
+      candidate.netUsdc < minNetProfitUsdc
+    ) {
+      this.state.shadowLastAutoSkipReason =
+        candidate.netUsdc !== null && Number.isFinite(candidate.netUsdc)
+          ? `Candidate estimated net (${candidate.netUsdc.toFixed(2)}) is below the minimum threshold (${minNetProfitUsdc.toFixed(2)}) or is not estimated profitable.`
+          : 'Candidate is not estimated profitable or has incomplete net-profit data.';
+      this.saveToDisk();
+      return;
+    }
+
     if (nowMs - candidate.timestamp > STALE_QUOTE_THRESHOLD_MS) {
       this.state.shadowLastAutoSkipReason = 'Best candidate quote is stale.';
       return;

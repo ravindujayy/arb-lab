@@ -1,0 +1,6 @@
+{
+  "name": "Arb Lab",
+  "description": "Arbitrum One WETH/USDC Uniswap V3 arbitrage learning and paper-trading lab built with React and ethers v6.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

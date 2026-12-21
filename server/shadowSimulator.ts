@@ -34,7 +34,7 @@ interface RouterMapping {
 
 export const DEFAULT_SHADOW_CONFIG: ShadowConfig = {
   autoEnabled: false,
-  simulateTopWhenNoneProfitable: true,
+  simulateTopWhenNoneProfitable: false,
   minIntervalMs: 30_000,
   maxSimulationsPerHour: 60,
   maxLoanWeth: 5,

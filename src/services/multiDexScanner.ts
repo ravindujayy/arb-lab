@@ -1293,14 +1293,6 @@ export async function runMultiDexArbScan(params: {
 
         const usdcOut = Number(ethers.formatUnits(leg1.amountOut, USDC_DECIMALS));
         const wethOut = Number(ethers.formatUnits(leg2.amountOut, WETH_DECIMALS));
-  // Re-quote with route-specific quoter gas while retaining the configured full-tx floor.
-  const routeGasUnitsUsed = Math.max(
-    Math.max(0, Math.round(settings.gasUnits)),
-    Math.round((leg1.gasEstimate ?? 0) + (leg2.gasEstimate ?? 0))
-  );
-  gasCostWeth = Number(
-    ethers.formatUnits(gasPriceWei * BigInt(routeGasUnitsUsed), WETH_DECIMALS)
-  );
         const sellPriceUsdc = usdcOut / sizeWeth;
         const buyPriceUsdc = wethOut > 0 ? usdcOut / wethOut : null;
         const effectiveRefPrice = refEthPriceUsdc ?? sellPriceUsdc;
@@ -1623,6 +1615,14 @@ export async function requoteMultiDexRoute(params: {
   }
 
   const wethOut = Number(ethers.formatUnits(leg2.amountOut, WETH_DECIMALS));
+  // Re-quote with route-specific quoter gas while retaining the configured full-tx floor.
+  const routeGasUnitsUsed = Math.max(
+    Math.max(0, Math.round(settings.gasUnits)),
+    Math.round((leg1.gasEstimate ?? 0) + (leg2.gasEstimate ?? 0))
+  );
+  gasCostWeth = Number(
+    ethers.formatUnits(gasPriceWei * BigInt(routeGasUnitsUsed), WETH_DECIMALS)
+  );
   const grossWeth = wethOut - sizeWeth;
   const flashLoanFeeWeth =
     effectiveFlashFeePct !== null ? sizeWeth * (effectiveFlashFeePct / 100) : null;

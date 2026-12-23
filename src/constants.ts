@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS: ArbSettings = {
   rpcUrl: DEFAULT_RPC_URL,
   wsUrl: '',
   useServerProxy: true,
-  tradeSizesText: '0.1, 0.25, 0.5, 1, 2, 5',
+  tradeSizesText: '0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5',
   feeTiersText: '500, 3000',
   gasUnits: 600000,
   flashLoanFeePct: 0,

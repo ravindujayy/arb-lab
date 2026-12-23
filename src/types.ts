@@ -208,7 +208,7 @@ export interface QuoteRow {
   quoterGasLeg1?: number | null;
   quoterGasLeg2?: number | null;
   gasUnitsUsed?: number;
-  gasSource?: 'quoter-measured' | 'mixed' | 'configured-estimate';
+  gasSource?: 'shadow-measured' | 'quoter-measured' | 'mixed' | 'configured-estimate';
   priceImpactPctLeg1?: number | null;
   priceImpactPctLeg2?: number | null;
   scanLatencyMs: number;

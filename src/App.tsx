@@ -911,6 +911,7 @@ export default function App() {
           settings: currentSettings,
           discoveredPools: activeDiscovered,
           trigger,
+          lastMeasuredGasByRoute: shadowMeta.lastMeasuredGasByRoute,
         });
 
         // Ignore stale responses if RPC settings changed while request was in flight

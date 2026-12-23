@@ -8,7 +8,7 @@ import type {
 } from '../types.ts';
 
 export const AUTO_SIM_MAX_QUOTE_AGE_MS = 30_000;
-export const DEFAULT_MIN_AUTO_NET_PROFIT_USDC = 1;
+export const DEFAULT_MIN_AUTO_NET_PROFIT_USDC = 0.1;
 
 export function makeOpportunityKey(
   blockNumber: number,

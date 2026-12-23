@@ -118,6 +118,15 @@ function mapPoolToRouter(pool: VerifiedDexPool | undefined): RouterMapping | nul
       fee,
     };
   }
+  if (pool.dex === 'PancakeSwap V3') {
+    const fee = pool.feeBpsRaw;
+    if (fee === null || !Number.isFinite(fee) || fee <= 0) return null;
+    return {
+      router: EXECUTION_ROUTERS.PANCAKE_V3_SWAP_ROUTER,
+      routerType: 1,
+      fee,
+    };
+  }
   if (pool.dex === 'Camelot V3') {
     return {
       router: EXECUTION_ROUTERS.CAMELOT_V3_SWAP_ROUTER,

@@ -282,6 +282,7 @@ export async function discoverDexPools(
     cam4QuoterOk,
     cam2RouterOk,
     sushi3QuoterOk,
+    pancake3QuoterOk,
     ramsesQuoterOk,
   ] = await Promise.all([
     provider.getBlockNumber().catch(() => null),
@@ -290,6 +291,7 @@ export async function discoverDexPools(
     hasContractCode(provider, DEX_REGISTRY.CAMELOT_V4.quoter),
     hasContractCode(provider, DEX_REGISTRY.CAMELOT_V2.router),
     hasContractCode(provider, DEX_REGISTRY.SUSHISWAP_V3.quoter),
+    hasContractCode(provider, DEX_REGISTRY.PANCAKESWAP_V3.quoter),
     hasContractCode(provider, DEX_REGISTRY.RAMSES_CL.quoter),
   ]);
 
@@ -378,6 +380,22 @@ export async function discoverDexPools(
       poolLabel: `SushiV3 ${fee}`,
       addressQuery: {
         target: DEX_REGISTRY.SUSHISWAP_V3.factory,
+        callData: v3FactoryIface.encodeFunctionData('getPool', [ADDRESSES.WETH, ADDRESSES.USDC, fee]),
+        decode: (d) => v3FactoryIface.decodeFunctionResult('getPool', d)[0] as string,
+      },
+    });
+  }
+
+  for (const fee of DEX_REGISTRY.PANCAKESWAP_V3.feeTiers) {
+    rawCandidates.push({
+      dex: DEX_REGISTRY.PANCAKESWAP_V3.name,
+      protocolType: 'uniswap-v3',
+      factoryAddress: DEX_REGISTRY.PANCAKESWAP_V3.factory,
+      quoterAddress: pancake3QuoterOk ? DEX_REGISTRY.PANCAKESWAP_V3.quoter : null,
+      feeHint: fee,
+      poolLabel: `PancakeV3 ${fee}`,
+      addressQuery: {
+        target: DEX_REGISTRY.PANCAKESWAP_V3.factory,
         callData: v3FactoryIface.encodeFunctionData('getPool', [ADDRESSES.WETH, ADDRESSES.USDC, fee]),
         decode: (d) => v3FactoryIface.decodeFunctionResult('getPool', d)[0] as string,
       },

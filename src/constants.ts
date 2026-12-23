@@ -30,13 +30,13 @@ export const DEFAULT_SETTINGS: ArbSettings = {
   rpcUrl: DEFAULT_RPC_URL,
   wsUrl: '',
   useServerProxy: true,
-  tradeSizesText: '0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5',
+  tradeSizesText: '0.05, 0.1, 0.25, 0.5, 1, 2, 5',
   feeTiersText: '500, 3000',
   gasUnits: 600000,
   flashLoanFeePct: 0,
   slippageBufferPct: 0.05,
-  uncertaintyBufferWeth: 0.001,
-  minNetProfitWeth: 0.002,
+  uncertaintyBufferWeth: 0.00005,
+  minNetProfitWeth: 0.0001,
 };
 
 export const PAPER_STORAGE_KEY = 'arb_lab_paper_history_v1';
@@ -107,6 +107,7 @@ export const EXECUTION_ROUTERS = {
   UNIV3_SWAP_ROUTER_02: '0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45',
   SUSHIV3_SWAP_ROUTER: '0x8A21F6768C1f8075791D08546Dadf6daA0bE820c',
   CAMELOT_V3_SWAP_ROUTER: '0x1F721E2E82F6676FCE4eA07A5958cF098D339e18',
+  PANCAKE_V3_SWAP_ROUTER: '0x1b81D678ffb9C0263b24A97847620C99d213eB14',
 } as const;
 
 // Empty address injected strictly via eth_call/eth_estimateGas stateOverride (never deployed to mainnet)
@@ -151,6 +152,12 @@ export const DEX_REGISTRY = {
     factory: '0x1af415a1EbA07a4986a52B6f2e7dE7003D82231e',
     quoter: '0x0524E833cCD057e4d7A296e3aaAb9f7675964Ce1',
     feeTiers: [100, 500, 3000, 10000] as const,
+  },
+  PANCAKESWAP_V3: {
+    name: 'PancakeSwap V3',
+    factory: '0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865',
+    quoter: '0xB048Bbc1Ee6b733FFfCFb9e9CeF7375518e25997',
+    feeTiers: [100, 500, 2500, 10000] as const,
   },
   SUSHISWAP_V2: {
     name: 'SushiSwap V2',

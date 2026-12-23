@@ -346,7 +346,7 @@ export function OverviewTab({
             <p className="text-xl font-semibold font-mono tabular-nums text-slate-100 mt-1">
               {marketSummary.discoveredCount}
             </p>
-            <p className="text-[11px] text-slate-500 mt-0.5">Uniswap, Camelot, SushiSwap, Ramses</p>
+            <p className="text-[11px] text-slate-500 mt-0.5">Uniswap, PancakeSwap, Camelot, SushiSwap, Ramses</p>
           </div>
           <div>
             <p className="text-xs text-slate-400">Qualified Routing Pools</p>

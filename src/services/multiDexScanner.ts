@@ -832,8 +832,9 @@ export async function runMultiDexArbScan(params: {
   settings: ArbSettings;
   discoveredPools: VerifiedDexPool[];
   trigger: string;
+  lastMeasuredGasByRoute?: Record<string, { estimatedGasWithMargin: number; updatedAt: number; blockNumber: number }>;
 }): Promise<ScanSample> {
-  const { provider, settings, discoveredPools, trigger } = params;
+  const { provider, settings, discoveredPools, trigger, lastMeasuredGasByRoute = {} } = params;
   const tradeSizes = parsePositiveNumberList(settings.tradeSizesText);
   if (tradeSizes.length === 0) {
     throw new Error('Configure at least one positive trade size in Settings.');
@@ -1214,9 +1215,24 @@ export async function runMultiDexArbScan(params: {
 
         // Keep configured full-transaction gas as a conservative floor; increase it when
         // route-specific quoter gas estimates indicate a more expensive pair of swaps.
+        const quoterGasUnitsUsed = Math.round((leg1?.gasEstimate ?? 0) + (leg2?.gasEstimate ?? 0));
+        const routeMeasurementKey = `${sizeWeth}:${sellPool.poolLabel}->${buyPool.poolLabel}`;
+        const shadowGasMeasurement = lastMeasuredGasByRoute[routeMeasurementKey];
+        const shadowMeasurementIsFresh = Boolean(
+          shadowGasMeasurement &&
+          Number.isFinite(shadowGasMeasurement.estimatedGasWithMargin) &&
+          shadowGasMeasurement.estimatedGasWithMargin > 0 &&
+          Date.now() - shadowGasMeasurement.updatedAt >= 0 &&
+          Date.now() - shadowGasMeasurement.updatedAt <= 5 * 60_000
+        );
+        const shadowMeasuredGasUnitsUsed = shadowMeasurementIsFresh
+          ? Math.ceil(shadowGasMeasurement!.estimatedGasWithMargin)
+          : 0;
+        // Shadow's buffered full-tx estimate includes Arbitrum L1 gas; do not add L1 again.
         const routeGasUnitsUsed = Math.max(
           gasUnitsUsed,
-          Math.round((leg1?.gasEstimate ?? 0) + (leg2?.gasEstimate ?? 0))
+          quoterGasUnitsUsed,
+          shadowMeasuredGasUnitsUsed
         );
         const routeGasCostWeth =
           gasPriceWei !== null && gasPriceWei > 0n
@@ -1342,8 +1358,9 @@ export async function runMultiDexArbScan(params: {
             ? (netUsdc / (sizeWeth * refEthPriceUsdc)) * 100
             : null;
 
-        const gasSource: QuoteRow['gasSource'] =
-          leg1.gasEstimate !== null && leg2.gasEstimate !== null
+        const gasSource: QuoteRow['gasSource'] = shadowMeasurementIsFresh
+          ? 'shadow-measured'
+          : leg1.gasEstimate !== null && leg2.gasEstimate !== null
             ? 'quoter-measured'
             : leg1.gasEstimate !== null || leg2.gasEstimate !== null
               ? 'mixed'

@@ -163,8 +163,15 @@ export function ScannerTab({
     const valid = latestRows.filter((r) => r.netUsdc !== null && Number.isFinite(r.netUsdc));
     const sorted = [...valid].sort((a, b) => (b.netUsdc ?? -Infinity) - (a.netUsdc ?? -Infinity));
     const best = sorted[0] ?? null;
-    const avgNet =
-      valid.length > 0 ? valid.reduce((s, r) => s + (r.netUsdc ?? 0), 0) / valid.length : null;
+    const sortedNetValues = valid.map((r) => r.netUsdc as number).sort((a, b) => a - b);
+    const medianNet =
+      sortedNetValues.length === 0
+        ? null
+        : sortedNetValues.length % 2 === 1
+          ? sortedNetValues[Math.floor(sortedNetValues.length / 2)]
+          : (sortedNetValues[sortedNetValues.length / 2 - 1] +
+              sortedNetValues[sortedNetValues.length / 2]) /
+            2;
     const profitableCount = latestRows.filter((r) => {
       const stale =
         nowMs - r.timestamp > STALE_QUOTE_THRESHOLD_MS ||
@@ -172,7 +179,7 @@ export function ScannerTab({
       return !stale && r.status === 'PROFITABLE (ESTIMATED)';
     }).length;
     const includedPools = discoveredPools.filter((p) => p.included).length;
-    return { best, avgNet, profitableCount, includedPools, totalRoutes: latestRows.length };
+    return { best, medianNet, profitableCount, includedPools, totalRoutes: latestRows.length };
   }, [latestRows, discoveredPools, nowMs]);
 
   const sortedRows = useMemo(() => {
@@ -303,13 +310,13 @@ export function ScannerTab({
           tone={summary.profitableCount > 0 ? 'positive' : 'neutral'}
         />
         <KpiCard
-          label="Average Estimated Net"
-          value={fmtUsdSigned(summary.avgNet, 4)}
-          meta="Across all valid routes in latest scan"
+          label="Median Estimated Net"
+          value={fmtUsdSigned(summary.medianNet, 4)}
+          meta="Middle net result across valid routes (less affected by outliers)"
           tone={
-            summary.avgNet === null
+            summary.medianNet === null
               ? 'neutral'
-              : summary.avgNet > 0
+              : summary.medianNet > 0
                 ? 'positive'
                 : 'negative'
           }

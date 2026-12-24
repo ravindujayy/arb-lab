@@ -408,6 +408,26 @@ export interface ShadowConfig {
 export type ScannerConnectionState = 'connected' | 'reconnecting' | 'disconnected';
 export type ShadowSchedulerState = 'running' | 'stopped' | 'waiting_rpc' | 'error';
 
+export interface ShadowRouteRejectionDetail {
+  routeLabel: string;
+  sizeWeth: number;
+  status: OpportunityStatus;
+  netUsdc: number | null;
+  netWeth: number | null;
+  reasonCode:
+    | 'insufficient_data'
+    | 'block_inconsistent'
+    | 'stale'
+    | 'unsupported_router'
+    | 'not_profitable'
+    | 'below_threshold'
+    | 'exceeds_max_loan'
+    | 'duplicate'
+    | 'cooldown'
+    | 'eligible';
+  reasonDetail: string;
+}
+
 export interface ShadowAutoDiagnostics {
   checkedAt: number;
   evaluatedRoutes: number;
@@ -445,6 +465,7 @@ export interface ShadowAutoDiagnostics {
     duplicate: number;
     cooldown: number;
   };
+  routeRejections?: ShadowRouteRejectionDetail[];
 }
 
 export interface ShadowRuntimeMeta {

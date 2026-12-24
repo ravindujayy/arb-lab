@@ -81,7 +81,7 @@ interface MulticallResult {
 let cachedBalancerCollector: string | null = null;
 let cachedTokenDecimals: { weth: number; usdc: number } | null = null;
 
-function sqrtPriceX96ToUsdcPerWeth(
+export function sqrtPriceX96ToUsdcPerWeth(
   sqrtPriceX96: bigint,
   token0IsWeth: boolean,
   wethDecimals = WETH_DECIMALS,
@@ -835,7 +835,7 @@ export interface RouteGasMeasurementEntry {
   blockNumber: number;
 }
 
-function resolveRouteGasEstimate(params: {
+export function resolveRouteGasEstimate(params: {
   configuredGasUnits: number;
   sizeWeth: number;
   sellPoolLabel: string;
@@ -917,6 +917,141 @@ function resolveRouteGasEstimate(params: {
       : null;
 
   return { routeGasUnitsUsed, routeGasCostWeth, gasSource, shadowMeasurementIsFresh };
+}
+
+export interface RouteProfitabilityInput {
+  sizeWeth: number;
+  usdcOut: number;
+  wethOut: number;
+  sellFeeRaw: number;
+  buyFeeRaw: number;
+  spotLeg1: number | null;
+  spotLeg2: number | null;
+  refEthPriceUsdc: number | null;
+  routeGasCostWeth: number | null;
+  flashLoanFeeWeth: number | null;
+  slippageBufferWeth: number;
+}
+
+export interface RouteProfitabilityResult {
+  sellPriceUsdc: number;
+  buyPriceUsdc: number | null;
+  effectiveRefPrice: number;
+  grossWeth: number;
+  grossUsdc: number;
+  uniTradingFeesUsdc: number;
+  spreadBeforeUniFeesUsdc: number;
+  priceImpactPctLeg1: number | null;
+  priceImpactPctLeg2: number | null;
+  flashLoanFeeUsdc: number | null;
+  gasCostUsdc: number | null;
+  slippageBufferUsdc: number | null;
+  buffersTotalWeth: number | null;
+  totalEstimatedCostsUsdc: number | null;
+  netWeth: number | null;
+  netUsdc: number | null;
+  netProfitPct: number | null;
+  allCostsKnown: boolean;
+}
+
+/**
+ * Pure route profitability calculation.
+ * Quoted outputs (usdcOut, wethOut) already include DEX swap fees and price impact.
+ * uniTradingFeesUsdc and spreadBeforeUniFeesUsdc are informational only and are NEVER
+ * deducted again from grossUsdc, keeping grossUsdc - totalEstimatedCostsUsdc === netUsdc exact.
+ */
+export function computeRouteProfitability(
+  input: RouteProfitabilityInput
+): RouteProfitabilityResult {
+  const {
+    sizeWeth,
+    usdcOut,
+    wethOut,
+    sellFeeRaw,
+    buyFeeRaw,
+    spotLeg1,
+    spotLeg2,
+    refEthPriceUsdc,
+    routeGasCostWeth,
+    flashLoanFeeWeth,
+    slippageBufferWeth,
+  } = input;
+
+  const sellPriceUsdc = sizeWeth > 0 ? usdcOut / sizeWeth : 0;
+  const buyPriceUsdc = wethOut > 0 ? usdcOut / wethOut : null;
+  const effectiveRefPrice = refEthPriceUsdc ?? sellPriceUsdc;
+
+  const grossWeth = wethOut - sizeWeth;
+  const grossUsdc = grossWeth * effectiveRefPrice;
+
+  const feeLeg1Usdc = sizeWeth * effectiveRefPrice * (sellFeeRaw / 1_000_000);
+  const feeLeg2Usdc = usdcOut * (buyFeeRaw / 1_000_000);
+  const uniTradingFeesUsdc = feeLeg1Usdc + feeLeg2Usdc;
+  const spreadBeforeUniFeesUsdc = grossUsdc + uniTradingFeesUsdc;
+
+  const priceImpactPctLeg1 =
+    spotLeg1 && spotLeg1 > 0 ? ((spotLeg1 - sellPriceUsdc) / spotLeg1) * 100 : null;
+  const priceImpactPctLeg2 =
+    spotLeg2 && spotLeg2 > 0 && buyPriceUsdc !== null
+      ? ((buyPriceUsdc - spotLeg2) / spotLeg2) * 100
+      : null;
+
+  const flashLoanFeeUsdc =
+    flashLoanFeeWeth !== null && refEthPriceUsdc !== null
+      ? flashLoanFeeWeth * refEthPriceUsdc
+      : null;
+  const gasCostUsdc =
+    routeGasCostWeth !== null && refEthPriceUsdc !== null
+      ? routeGasCostWeth * refEthPriceUsdc
+      : null;
+  const slippageBufferUsdc =
+    refEthPriceUsdc !== null ? slippageBufferWeth * refEthPriceUsdc : null;
+
+  const allCostsKnown =
+    routeGasCostWeth !== null &&
+    gasCostUsdc !== null &&
+    flashLoanFeeWeth !== null &&
+    flashLoanFeeUsdc !== null &&
+    slippageBufferUsdc !== null &&
+    refEthPriceUsdc !== null;
+
+  const buffersTotalWeth =
+    flashLoanFeeWeth !== null ? flashLoanFeeWeth + slippageBufferWeth : null;
+
+  const totalEstimatedCostsUsdc = allCostsKnown
+    ? flashLoanFeeUsdc + gasCostUsdc + slippageBufferUsdc
+    : null;
+  const netWeth =
+    routeGasCostWeth !== null && flashLoanFeeWeth !== null
+      ? grossWeth - flashLoanFeeWeth - routeGasCostWeth - slippageBufferWeth
+      : null;
+  const netUsdc =
+    netWeth !== null && refEthPriceUsdc !== null ? netWeth * refEthPriceUsdc : null;
+  const netProfitPct =
+    netUsdc !== null && refEthPriceUsdc !== null && sizeWeth > 0
+      ? (netUsdc / (sizeWeth * refEthPriceUsdc)) * 100
+      : null;
+
+  return {
+    sellPriceUsdc,
+    buyPriceUsdc,
+    effectiveRefPrice,
+    grossWeth,
+    grossUsdc,
+    uniTradingFeesUsdc,
+    spreadBeforeUniFeesUsdc,
+    priceImpactPctLeg1,
+    priceImpactPctLeg2,
+    flashLoanFeeUsdc,
+    gasCostUsdc,
+    slippageBufferUsdc,
+    buffersTotalWeth,
+    totalEstimatedCostsUsdc,
+    netWeth,
+    netUsdc,
+    netProfitPct,
+    allCostsKnown,
+  };
 }
 
 export async function runMultiDexArbScan(params: {
@@ -1285,8 +1420,12 @@ export async function runMultiDexArbScan(params: {
         if (sellIdx === buyIdx) continue;
         const buyPool = updatedActivePools[buyIdx];
 
-        const sellFeeRaw = dynamicFeeByPoolIdx.get(sellIdx) ?? sellPool.feeBpsRaw ?? 0;
-        const buyFeeRaw = dynamicFeeByPoolIdx.get(buyIdx) ?? buyPool.feeBpsRaw ?? 0;
+        const leg1 = leg1Outputs.get(`${sizeWeth}:${sellIdx}`);
+        const leg2 = leg2Outputs.get(`${sizeWeth}:${sellIdx}:${buyIdx}`);
+
+        // Prefer exact per-leg dynamic fees (e.g., Algebra/Camelot V3) over pool-level cache
+        const sellFeeRaw = leg1?.feeRaw ?? dynamicFeeByPoolIdx.get(sellIdx) ?? sellPool.feeBpsRaw ?? 0;
+        const buyFeeRaw = leg2?.feeRaw ?? dynamicFeeByPoolIdx.get(buyIdx) ?? buyPool.feeBpsRaw ?? 0;
         const isCrossDex = sellPool.dex !== buyPool.dex;
         const directionLabel = `Buy ${buyPool.poolLabel} → Sell ${sellPool.poolLabel}`;
         const rowId = `${now}-${l2BlockNumber}-${sizeWeth}-${sellPool.id}-${buyPool.id}`;
@@ -1297,13 +1436,8 @@ export async function runMultiDexArbScan(params: {
           flashLoanFeeWeth !== null && refEthPriceUsdc !== null
             ? flashLoanFeeWeth * refEthPriceUsdc
             : null;
-        const gasCostUsdc =
-          gasCostWeth !== null && refEthPriceUsdc !== null ? gasCostWeth * refEthPriceUsdc : null;
         const slippageBufferUsdc =
           refEthPriceUsdc !== null ? slippageBufferWeth * refEthPriceUsdc : null;
-
-        const leg1 = leg1Outputs.get(`${sizeWeth}:${sellIdx}`);
-        const leg2 = leg2Outputs.get(`${sizeWeth}:${sellIdx}:${buyIdx}`);
 
         const {
           routeGasUnitsUsed,
@@ -1391,54 +1525,34 @@ export async function runMultiDexArbScan(params: {
 
         const usdcOut = Number(ethers.formatUnits(leg1.amountOut, USDC_DECIMALS));
         const wethOut = Number(ethers.formatUnits(leg2.amountOut, WETH_DECIMALS));
-        const sellPriceUsdc = usdcOut / sizeWeth;
-        const buyPriceUsdc = wethOut > 0 ? usdcOut / wethOut : null;
-        const effectiveRefPrice = refEthPriceUsdc ?? sellPriceUsdc;
-
-        // Quoted outputs ALREADY include each DEX's swap fees and real liquidity price impact!
-        const grossWeth = wethOut - sizeWeth;
-        const grossUsdc = grossWeth * effectiveRefPrice;
-
-        // Informational embedded swap fee estimate ONLY (NOT deducted again in totalEstimatedCostsUsdc)
-        const feeLeg1Usdc = sizeWeth * effectiveRefPrice * (sellFeeRaw / 1_000_000);
-        const feeLeg2Usdc = usdcOut * (buyFeeRaw / 1_000_000);
-        const uniTradingFeesUsdc = feeLeg1Usdc + feeLeg2Usdc;
-        const spreadBeforeUniFeesUsdc = grossUsdc + uniTradingFeesUsdc;
-
-        const spotLeg1 = spotByPoolIdx.get(sellIdx) ?? null;
-        const spotLeg2 = spotByPoolIdx.get(buyIdx) ?? null;
-        const priceImpactPctLeg1 =
-          spotLeg1 && spotLeg1 > 0 ? ((spotLeg1 - sellPriceUsdc) / spotLeg1) * 100 : null;
-        const priceImpactPctLeg2 =
-          spotLeg2 && spotLeg2 > 0 && buyPriceUsdc !== null
-            ? ((buyPriceUsdc - spotLeg2) / spotLeg2) * 100
-            : null;
-
-        const allCostsKnown =
-          routeGasCostWeth !== null &&
-          routeGasCostUsdc !== null &&
-          flashLoanFeeWeth !== null &&
-          flashLoanFeeUsdc !== null &&
-          slippageBufferUsdc !== null &&
-          refEthPriceUsdc !== null;
-
-        const buffersTotalWeth =
-          flashLoanFeeWeth !== null ? flashLoanFeeWeth + slippageBufferWeth : null;
-
-        // Exact post-quote cost reconciliation: grossUsdc - totalEstimatedCostsUsdc === netUsdc
-        const totalEstimatedCostsUsdc = allCostsKnown
-          ? flashLoanFeeUsdc + routeGasCostUsdc + slippageBufferUsdc
-          : null;
-        const netWeth =
-          routeGasCostWeth !== null && flashLoanFeeWeth !== null
-            ? grossWeth - flashLoanFeeWeth - routeGasCostWeth - slippageBufferWeth
-            : null;
-        const netUsdc =
-          netWeth !== null && refEthPriceUsdc !== null ? netWeth * refEthPriceUsdc : null;
-        const netProfitPct =
-          netUsdc !== null && refEthPriceUsdc !== null && sizeWeth > 0
-            ? (netUsdc / (sizeWeth * refEthPriceUsdc)) * 100
-            : null;
+        const {
+          sellPriceUsdc,
+          buyPriceUsdc,
+          grossWeth,
+          grossUsdc,
+          uniTradingFeesUsdc,
+          spreadBeforeUniFeesUsdc,
+          priceImpactPctLeg1,
+          priceImpactPctLeg2,
+          buffersTotalWeth,
+          totalEstimatedCostsUsdc,
+          netWeth,
+          netUsdc,
+          netProfitPct,
+          allCostsKnown,
+        } = computeRouteProfitability({
+          sizeWeth,
+          usdcOut,
+          wethOut,
+          sellFeeRaw,
+          buyFeeRaw,
+          spotLeg1: spotByPoolIdx.get(sellIdx) ?? null,
+          spotLeg2: spotByPoolIdx.get(buyIdx) ?? null,
+          refEthPriceUsdc,
+          routeGasCostWeth,
+          flashLoanFeeWeth,
+          slippageBufferWeth,
+        });
 
         const gasSource: QuoteRow['gasSource'] = resolvedGasSource;
 

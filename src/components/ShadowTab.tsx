@@ -582,6 +582,48 @@ export function ShadowTab({
               Latest scheduler note: <span className="font-mono text-slate-400">{meta.lastAutoSkipReason}</span>
             </p>
           )}
+
+          {meta.lastAutoDiagnostics?.routeRejections && meta.lastAutoDiagnostics.routeRejections.length > 0 && (
+            <div className="pt-4 border-t border-slate-800/80">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">
+                Top Candidate Route Diagnostics
+              </p>
+              <div className="overflow-x-auto thin-scrollbar rounded-lg border border-slate-800/80">
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-800/80 bg-[#0b1222] text-slate-400">
+                      <th className="py-2 px-3 text-left font-medium">Route</th>
+                      <th className="py-2 px-3 text-right font-medium">Size</th>
+                      <th className="py-2 px-3 text-right font-medium">Net</th>
+                      <th className="py-2 px-3 text-left font-medium">Rejection / Gate Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {meta.lastAutoDiagnostics.routeRejections.map((item, idx) => (
+                      <tr key={`${item.routeLabel}-${item.sizeWeth}-${idx}`}>
+                        <td className="py-2 px-3 text-slate-200 whitespace-nowrap">{item.routeLabel}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-300 whitespace-nowrap">
+                          {item.sizeWeth} WETH
+                        </td>
+                        <td
+                          className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                            item.netUsdc === null
+                              ? 'text-slate-500'
+                              : item.netUsdc > 0
+                                ? 'text-emerald-400'
+                                : 'text-rose-400'
+                          }`}
+                        >
+                          {fmtUsdSigned(item.netUsdc, 4)}
+                        </td>
+                        <td className="py-2 px-3 text-slate-400">{item.reasonDetail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       </Collapsible>
     </div>

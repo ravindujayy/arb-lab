@@ -2,6 +2,7 @@ import type {
   QuoteRow,
   ShadowAutoDiagnostics,
   ShadowConfig,
+  ShadowRouteRejectionDetail,
   VerifiedDexPool,
 } from '../src/types.ts';
 import { STALE_QUOTE_THRESHOLD_MS } from '../src/services/multiDexScanner.ts';
@@ -129,6 +130,7 @@ export function evaluateShadowAutoEligibility(
     suppressedDuplicatesDelta?: number;
     suppressedCooldownsDelta?: number;
     suppressedRateLimitsDelta?: number;
+    routeRejections?: ShadowRouteRejectionDetail[];
   }): ShadowEligibilityDecision => {
     const selected = params.selected ?? null;
     const bestRow = params.bestRow ?? null;
@@ -157,6 +159,7 @@ export function evaluateShadowAutoEligibility(
         minThresholdWeth: scannerThresholdWeth,
         minThresholdUsdc: minNetProfitUsdc,
         rejections,
+        routeRejections: params.routeRejections ?? [],
       },
     };
   };
@@ -214,6 +217,23 @@ export function evaluateShadowAutoEligibility(
   let bestObserved: QuoteRow | null = null;
   let profitableCount = 0;
   const thresholdCandidates: QuoteRow[] = [];
+  const routeDetails: ShadowRouteRejectionDetail[] = [];
+
+  const pushDetail = (
+    row: QuoteRow,
+    reasonCode: ShadowRouteRejectionDetail['reasonCode'],
+    reasonDetail: string
+  ) => {
+    routeDetails.push({
+      routeLabel: `${row.sellPoolLabel ?? row.tierA} → ${row.buyPoolLabel ?? row.tierB}`,
+      sizeWeth: row.sizeWeth,
+      status: row.status,
+      netUsdc: row.netUsdc,
+      netWeth: row.netWeth,
+      reasonCode,
+      reasonDetail,
+    });
+  };
 
   for (const row of rows) {
     if (
@@ -240,11 +260,13 @@ export function evaluateShadowAutoEligibility(
       row.status === 'RPC ERROR'
     ) {
       rejections.insufficientData += 1;
+      pushDetail(row, 'insufficient_data', row.reason || 'Missing required quote or cost data');
       continue;
     }
 
     if (row.blockConsistent === false) {
       rejections.blockInconsistent += 1;
+      pushDetail(row, 'block_inconsistent', 'Leg 1/Leg 2 L2 block drift exceeded window');
       continue;
     }
 
@@ -253,6 +275,11 @@ export function evaluateShadowAutoEligibility(
       nowMs - row.timestamp > STALE_QUOTE_THRESHOLD_MS
     ) {
       rejections.stale += 1;
+      pushDetail(
+        row,
+        'stale',
+        `Quote age ${Math.round(Math.max(row.quoteAgeMs, nowMs - row.timestamp) / 1000)}s exceeds ${STALE_QUOTE_THRESHOLD_MS / 1000}s limit`
+      );
       continue;
     }
 
@@ -265,11 +292,18 @@ export function evaluateShadowAutoEligibility(
       !isRouterSupportedForPool(buyPool)
     ) {
       rejections.unsupportedRouter += 1;
+      pushDetail(row, 'unsupported_router', 'Pool excluded or swap router not supported in shadow contract');
       continue;
     }
 
     if (row.status !== 'PROFITABLE (ESTIMATED)') {
       rejections.notProfitable += 1;
+      const netStr = fmtSignedUsd(row.netUsdc);
+      const thrNote =
+        row.refEthPriceUsdc && row.refEthPriceUsdc > 0
+          ? `$${(scannerThresholdWeth * row.refEthPriceUsdc).toFixed(4)}`
+          : `${scannerThresholdWeth.toFixed(6)} WETH`;
+      pushDetail(row, 'not_profitable', `Net ${netStr} below threshold ${thrNote}`);
       continue;
     }
 
@@ -281,6 +315,11 @@ export function evaluateShadowAutoEligibility(
       row.netUsdc < minNetProfitUsdc
     ) {
       rejections.belowThreshold += 1;
+      pushDetail(
+        row,
+        'below_threshold',
+        `Net ${fmtSignedUsd(row.netUsdc)} (${row.netWeth.toFixed(6)} WETH) below min (${scannerThresholdWeth.toFixed(6)} WETH / $${minNetProfitUsdc.toFixed(2)})`
+      );
       continue;
     }
 
@@ -298,6 +337,11 @@ export function evaluateShadowAutoEligibility(
   for (const candidate of thresholdCandidates) {
     if (candidate.sizeWeth > cfg.maxLoanWeth) {
       rejections.exceedsMaxLoan += 1;
+      pushDetail(
+        candidate,
+        'exceeds_max_loan',
+        `Size ${candidate.sizeWeth} WETH exceeds maxLoanWeth (${cfg.maxLoanWeth} WETH)`
+      );
       continue;
     }
 
@@ -305,6 +349,7 @@ export function evaluateShadowAutoEligibility(
     if (keySet.has(dedupKey)) {
       rejections.duplicate += 1;
       suppressedDuplicatesDelta += 1;
+      pushDetail(candidate, 'duplicate', `Already simulated at L2 block #${candidate.blockNumber}`);
       continue;
     }
 
@@ -313,11 +358,18 @@ export function evaluateShadowAutoEligibility(
     if (lastRouteRun > 0 && nowMs - lastRouteRun < cfg.routeCooldownMs) {
       rejections.cooldown += 1;
       suppressedCooldownsDelta += 1;
+      const waitSec = Math.ceil((cfg.routeCooldownMs - (nowMs - lastRouteRun)) / 1000);
+      pushDetail(candidate, 'cooldown', `Route cooldown active (${waitSec}s remaining)`);
       continue;
     }
 
     eligibleRows.push(candidate);
+    pushDetail(candidate, 'eligible', 'Passed all profitability, freshness, router & risk checks');
   }
+
+  const topRouteRejections = [...routeDetails]
+    .sort((a, b) => (b.netUsdc ?? -Infinity) - (a.netUsdc ?? -Infinity))
+    .slice(0, 10);
 
   if (eligibleRows.length > 0) {
     const selected = eligibleRows[0];
@@ -330,6 +382,7 @@ export function evaluateShadowAutoEligibility(
       bestRow: selected,
       suppressedDuplicatesDelta,
       suppressedCooldownsDelta,
+      routeRejections: topRouteRejections,
     });
   }
 
@@ -365,6 +418,7 @@ export function evaluateShadowAutoEligibility(
       bestRow: bestObserved,
       suppressedDuplicatesDelta,
       suppressedCooldownsDelta,
+      routeRejections: topRouteRejections,
     });
   }
 
@@ -385,5 +439,6 @@ export function evaluateShadowAutoEligibility(
     bestRow: bestObserved,
     suppressedDuplicatesDelta,
     suppressedCooldownsDelta,
+    routeRejections: topRouteRejections,
   });
 }

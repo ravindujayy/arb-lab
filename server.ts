@@ -3,6 +3,7 @@ import express, { type Request, type Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { LocalPaperBot } from './server/paperBot.ts';
+import { runMultiPairScan } from './server/multiPairScanner.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -938,6 +939,22 @@ async function startServer() {
 
   app.post('/api/bot/shadow/clear', (_req: Request, res: Response) => {
     res.json(paperBot.clearShadowHistory());
+  });
+
+  app.get('/api/scanner/multi-pair', async (req: Request, res: Response) => {
+    const secretCheck = inspectSecretConfig(process.env.ARBITRUM_RPC_URL);
+    const botState = paperBot.getPublicState();
+    const useSecret = Boolean(secretCheck.sanitizedUrl) && botState.rpcMode === 'server-secret';
+    const rpcUrl = useSecret ? (secretCheck.sanitizedUrl as string) : DEFAULT_PUBLIC_RPC;
+    const rpcSource = useSecret ? 'server-secret' : 'public-default';
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const result = await runMultiPairScan({
+      rpcUrl,
+      rpcSource,
+      force,
+      refEthPriceUsdcFallback: botState.refEthPriceUsdc,
+    });
+    res.status(result.ok ? 200 : 502).json(result);
   });
 
   app.get('/api/bot/export', (_req: Request, res: Response) => {

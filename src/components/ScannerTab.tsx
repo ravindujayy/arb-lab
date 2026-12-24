@@ -35,6 +35,7 @@ import {
   formatWethPlain,
 } from '../utils/format';
 import { MarketDiscoveryPanel } from './MarketDiscoveryPanel';
+import { MultiPairScannerPanel } from './MultiPairScannerPanel';
 import {
   Collapsible,
   InfoTip,
@@ -622,7 +623,10 @@ export function ScannerTab({
         </Panel>
       )}
 
-      {/* Collapsible Market Discovery (all 18 pools) */}
+      {/* Live Multi-Pair Cross-DEX Comparison */}
+      <MultiPairScannerPanel />
+
+      {/* Collapsible Market Discovery (all discovered WETH/USDC pools) */}
       <Collapsible
         title="Market Discovery"
         subtitle="Inspect all discovered Arbitrum One pools, liquidity thresholds, and qualification status."

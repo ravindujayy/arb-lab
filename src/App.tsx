@@ -287,6 +287,8 @@ export default function App() {
     lastAutoSkipReason: null,
     lastMeasuredGasByRoute: {},
   });
+  const shadowMetaRef = useRef(shadowMeta);
+  shadowMetaRef.current = shadowMeta;
   const [shadowSimulations, setShadowSimulations] = useState<ShadowSimulationResult[]>([]);
   const [shadowError, setShadowError] = useState<string | null>(null);
   const [botHydrated, setBotHydrated] = useState(false);
@@ -643,6 +645,7 @@ export default function App() {
                   sizeWeth: opp.sizeWeth,
                   sellPool,
                   buyPool,
+                  lastMeasuredGasByRoute: shadowMetaRef.current.lastMeasuredGasByRoute,
                 })
               : await requoteSingleRoute({
                   provider,
@@ -911,6 +914,7 @@ export default function App() {
           settings: currentSettings,
           discoveredPools: activeDiscovered,
           trigger,
+          lastMeasuredGasByRoute: shadowMetaRef.current.lastMeasuredGasByRoute,
         });
 
         // Ignore stale responses if RPC settings changed while request was in flight

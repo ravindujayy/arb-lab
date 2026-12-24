@@ -827,13 +827,106 @@ export async function discoverDexPools(
  * (e.g. Uniswap V3 500, Uniswap V3 3000, SushiSwap V3 500, Camelot V3 Algebra)
  * for all cross-DEX & cross-tier directions and all configured trade sizes.
  */
+const SHADOW_GAS_MEASUREMENT_TTL_MS = 5 * 60_000;
+
+export interface RouteGasMeasurementEntry {
+  estimatedGasWithMargin: number;
+  updatedAt: number;
+  blockNumber: number;
+}
+
+function resolveRouteGasEstimate(params: {
+  configuredGasUnits: number;
+  sizeWeth: number;
+  sellPoolLabel: string;
+  buyPoolLabel: string;
+  leg1GasEstimate: number | null;
+  leg2GasEstimate: number | null;
+  lastMeasuredGasByRoute: Record<string, RouteGasMeasurementEntry>;
+  gasPriceWei: bigint | null;
+  nowMs: number;
+}): {
+  routeGasUnitsUsed: number;
+  routeGasCostWeth: number | null;
+  gasSource: NonNullable<QuoteRow['gasSource']>;
+  shadowMeasurementIsFresh: boolean;
+} {
+  const {
+    configuredGasUnits,
+    sizeWeth,
+    sellPoolLabel,
+    buyPoolLabel,
+    leg1GasEstimate,
+    leg2GasEstimate,
+    lastMeasuredGasByRoute,
+    gasPriceWei,
+    nowMs,
+  } = params;
+
+  const quoterLeg1 =
+    leg1GasEstimate !== null && Number.isFinite(leg1GasEstimate) && leg1GasEstimate > 0
+      ? leg1GasEstimate
+      : null;
+  const quoterLeg2 =
+    leg2GasEstimate !== null && Number.isFinite(leg2GasEstimate) && leg2GasEstimate > 0
+      ? leg2GasEstimate
+      : null;
+  const quoterGasUnitsUsed = Math.round((quoterLeg1 ?? 0) + (quoterLeg2 ?? 0));
+
+  const routeMeasurementKey = `${sizeWeth}:${sellPoolLabel}->${buyPoolLabel}`;
+  const shadowGasMeasurement = lastMeasuredGasByRoute[routeMeasurementKey];
+  const measurementAgeMs = shadowGasMeasurement ? nowMs - shadowGasMeasurement.updatedAt : -1;
+  const shadowMeasurementIsFresh = Boolean(
+    shadowGasMeasurement &&
+      Number.isFinite(shadowGasMeasurement.estimatedGasWithMargin) &&
+      shadowGasMeasurement.estimatedGasWithMargin > 0 &&
+      Number.isFinite(shadowGasMeasurement.updatedAt) &&
+      shadowGasMeasurement.updatedAt > 0 &&
+      measurementAgeMs >= 0 &&
+      measurementAgeMs <= SHADOW_GAS_MEASUREMENT_TTL_MS
+  );
+  const shadowMeasuredGasUnitsUsed = shadowMeasurementIsFresh
+    ? Math.ceil(shadowGasMeasurement!.estimatedGasWithMargin)
+    : 0;
+
+  // Shadow's buffered full-tx estimate already includes Arbitrum L1 gas; never add L1 again.
+  const routeGasUnitsUsed = Math.max(
+    configuredGasUnits,
+    quoterGasUnitsUsed,
+    shadowMeasuredGasUnitsUsed
+  );
+
+  let gasSource: NonNullable<QuoteRow['gasSource']>;
+  if (
+    shadowMeasurementIsFresh &&
+    shadowMeasuredGasUnitsUsed > 0 &&
+    shadowMeasuredGasUnitsUsed >= configuredGasUnits &&
+    shadowMeasuredGasUnitsUsed >= quoterGasUnitsUsed
+  ) {
+    gasSource = 'shadow-measured';
+  } else if (quoterGasUnitsUsed > 0 && quoterGasUnitsUsed >= configuredGasUnits) {
+    gasSource =
+      quoterLeg1 !== null && quoterLeg2 !== null ? 'quoter-measured' : 'mixed';
+  } else {
+    gasSource = 'configured-estimate';
+  }
+
+  const routeGasCostWeth =
+    gasPriceWei !== null && gasPriceWei > 0n
+      ? Number(ethers.formatUnits(gasPriceWei * BigInt(routeGasUnitsUsed), WETH_DECIMALS))
+      : null;
+
+  return { routeGasUnitsUsed, routeGasCostWeth, gasSource, shadowMeasurementIsFresh };
+}
+
 export async function runMultiDexArbScan(params: {
   provider: ethers.Provider;
   settings: ArbSettings;
   discoveredPools: VerifiedDexPool[];
   trigger: string;
+  lastMeasuredGasByRoute?: Record<string, RouteGasMeasurementEntry>;
 }): Promise<ScanSample> {
-  const { provider, settings, discoveredPools, trigger } = params;
+  const { provider, settings, discoveredPools, trigger, lastMeasuredGasByRoute = {} } = params;
   const tradeSizes = parsePositiveNumberList(settings.tradeSizesText);
   if (tradeSizes.length === 0) {
     throw new Error('Configure at least one positive trade size in Settings.');
@@ -1212,6 +1305,26 @@ export async function runMultiDexArbScan(params: {
         const leg1 = leg1Outputs.get(`${sizeWeth}:${sellIdx}`);
         const leg2 = leg2Outputs.get(`${sizeWeth}:${sellIdx}:${buyIdx}`);
 
+        const {
+          routeGasUnitsUsed,
+          routeGasCostWeth,
+          gasSource: resolvedGasSource,
+        } = resolveRouteGasEstimate({
+          configuredGasUnits: gasUnitsUsed,
+          sizeWeth,
+          sellPoolLabel: sellPool.poolLabel,
+          buyPoolLabel: buyPool.poolLabel,
+          leg1GasEstimate: leg1?.gasEstimate ?? null,
+          leg2GasEstimate: leg2?.gasEstimate ?? null,
+          lastMeasuredGasByRoute,
+          gasPriceWei,
+          nowMs: now,
+        });
+        const routeGasCostUsdc =
+          routeGasCostWeth !== null && refEthPriceUsdc !== null
+            ? routeGasCostWeth * refEthPriceUsdc
+            : null;
+
         if (!leg1 || !leg2) {
           rows.push({
             id: rowId,
@@ -1249,8 +1362,8 @@ export async function runMultiDexArbScan(params: {
             flashLoanFeeWeth,
             flashLoanFeeUsdc,
             gasPriceGwei,
-            gasCostWeth,
-            gasCostUsdc,
+            gasCostWeth: routeGasCostWeth,
+            gasCostUsdc: routeGasCostUsdc,
             slippageBufferWeth,
             slippageBufferUsdc,
             buffersTotalWeth:
@@ -1261,8 +1374,8 @@ export async function runMultiDexArbScan(params: {
             netProfitPct: null,
             ticksCrossedLeg1: leg1?.ticksCrossed ?? null,
             ticksCrossedLeg2: null,
-            gasUnitsUsed,
-            gasSource: 'configured-estimate',
+            gasUnitsUsed: routeGasUnitsUsed,
+            gasSource: resolvedGasSource,
             scanLatencyMs,
             quoteAgeMs,
             confidence: 'Unavailable',
@@ -1302,8 +1415,8 @@ export async function runMultiDexArbScan(params: {
             : null;
 
         const allCostsKnown =
-          gasCostWeth !== null &&
-          gasCostUsdc !== null &&
+          routeGasCostWeth !== null &&
+          routeGasCostUsdc !== null &&
           flashLoanFeeWeth !== null &&
           flashLoanFeeUsdc !== null &&
           slippageBufferUsdc !== null &&
@@ -1314,11 +1427,11 @@ export async function runMultiDexArbScan(params: {
 
         // Exact post-quote cost reconciliation: grossUsdc - totalEstimatedCostsUsdc === netUsdc
         const totalEstimatedCostsUsdc = allCostsKnown
-          ? flashLoanFeeUsdc + gasCostUsdc + slippageBufferUsdc
+          ? flashLoanFeeUsdc + routeGasCostUsdc + slippageBufferUsdc
           : null;
         const netWeth =
-          gasCostWeth !== null && flashLoanFeeWeth !== null
-            ? grossWeth - flashLoanFeeWeth - gasCostWeth - slippageBufferWeth
+          routeGasCostWeth !== null && flashLoanFeeWeth !== null
+            ? grossWeth - flashLoanFeeWeth - routeGasCostWeth - slippageBufferWeth
             : null;
         const netUsdc =
           netWeth !== null && refEthPriceUsdc !== null ? netWeth * refEthPriceUsdc : null;
@@ -1327,12 +1440,7 @@ export async function runMultiDexArbScan(params: {
             ? (netUsdc / (sizeWeth * refEthPriceUsdc)) * 100
             : null;
 
-        const gasSource: QuoteRow['gasSource'] =
-          leg1.gasEstimate !== null && leg2.gasEstimate !== null
-            ? 'quoter-measured'
-            : leg1.gasEstimate !== null || leg2.gasEstimate !== null
-              ? 'mixed'
-              : 'configured-estimate';
+        const gasSource: QuoteRow['gasSource'] = resolvedGasSource;
 
         if (netWeth !== null && (bestNetWeth === null || netWeth > bestNetWeth)) {
           bestNetWeth = netWeth;
@@ -1380,7 +1488,7 @@ export async function runMultiDexArbScan(params: {
         } else if (!allCostsKnown || netWeth === null) {
           status = 'INSUFFICIENT DATA';
           const missing: string[] = [];
-          if (gasCostWeth === null) missing.push('gas price');
+          if (routeGasCostWeth === null) missing.push('gas price');
           if (flashLoanFeeWeth === null) missing.push('Balancer flash-loan fee');
           if (refEthPriceUsdc === null) missing.push('reference ETH/USDC price');
           reason = `UNKNOWN cost input: ${missing.join(', ')}`;
@@ -1423,8 +1531,8 @@ export async function runMultiDexArbScan(params: {
           flashLoanFeeWeth,
           flashLoanFeeUsdc,
           gasPriceGwei,
-          gasCostWeth,
-          gasCostUsdc,
+          gasCostWeth: routeGasCostWeth,
+          gasCostUsdc: routeGasCostUsdc,
           slippageBufferWeth,
           slippageBufferUsdc,
           buffersTotalWeth,
@@ -1436,7 +1544,7 @@ export async function runMultiDexArbScan(params: {
           ticksCrossedLeg2: leg2.ticksCrossed,
           quoterGasLeg1: leg1.gasEstimate,
           quoterGasLeg2: leg2.gasEstimate,
-          gasUnitsUsed,
+          gasUnitsUsed: routeGasUnitsUsed,
           gasSource,
           priceImpactPctLeg1,
           priceImpactPctLeg2,
@@ -1484,6 +1592,7 @@ export async function requoteMultiDexRoute(params: {
   sizeWeth: number;
   sellPool: VerifiedDexPool;
   buyPool: VerifiedDexPool;
+  lastMeasuredGasByRoute?: Record<string, RouteGasMeasurementEntry>;
 }): Promise<{
   blockNumber: number;
   netWeth: number | null;
@@ -1491,7 +1600,7 @@ export async function requoteMultiDexRoute(params: {
   requoteLatencyMs: number;
   error?: string;
 }> {
-  const { provider, settings, sizeWeth, sellPool, buyPool } = params;
+  const { provider, settings, sizeWeth, sellPool, buyPool, lastMeasuredGasByRoute = {} } = params;
   const start = performance.now();
   const mc = getMulticallContract(provider);
   const sizeWei = ethers.parseUnits(sizeWeth.toString(), WETH_DECIMALS);
@@ -1544,8 +1653,9 @@ export async function requoteMultiDexRoute(params: {
     settings.flashLoanFeePct > 0 ? settings.flashLoanFeePct : onChainFlashFeePct;
 
   const gasPriceWei = feeData?.gasPrice ?? feeData?.maxFeePerGas ?? baseFeeWei ?? 0n;
-  const gasCostWeth = Number(
-    ethers.formatUnits(gasPriceWei * BigInt(Math.max(0, Math.round(settings.gasUnits))), WETH_DECIMALS)
+  const configuredGasUnits = Math.max(0, Math.round(settings.gasUnits));
+  let gasCostWeth = Number(
+    ethers.formatUnits(gasPriceWei * BigInt(configuredGasUnits), WETH_DECIMALS)
   );
 
   const leg1 = decodeQuoteResult(q1.mode, b1[2]);
@@ -1600,13 +1710,25 @@ export async function requoteMultiDexRoute(params: {
   }
 
   const wethOut = Number(ethers.formatUnits(leg2.amountOut, WETH_DECIMALS));
+  const { routeGasCostWeth } = resolveRouteGasEstimate({
+    configuredGasUnits,
+    sizeWeth,
+    sellPoolLabel: sellPool.poolLabel,
+    buyPoolLabel: buyPool.poolLabel,
+    leg1GasEstimate: leg1.gasEstimate,
+    leg2GasEstimate: leg2.gasEstimate,
+    lastMeasuredGasByRoute,
+    gasPriceWei: gasPriceWei > 0n ? gasPriceWei : null,
+    nowMs: Date.now(),
+  });
+  gasCostWeth = routeGasCostWeth ?? 0;
   const grossWeth = wethOut - sizeWeth;
   const flashLoanFeeWeth =
     effectiveFlashFeePct !== null ? sizeWeth * (effectiveFlashFeePct / 100) : null;
   const slippageBufferWeth = sizeWeth * (Math.max(0, settings.slippageBufferPct) / 100);
   const netWeth =
-    gasPriceWei > 0n && flashLoanFeeWeth !== null
-      ? grossWeth - flashLoanFeeWeth - gasCostWeth - slippageBufferWeth
+    routeGasCostWeth !== null && flashLoanFeeWeth !== null
+      ? grossWeth - flashLoanFeeWeth - routeGasCostWeth - slippageBufferWeth
       : null;
 
   return {

@@ -630,6 +630,7 @@ export class LocalPaperBot {
               sizeWeth: opp.sizeWeth,
               sellPool,
               buyPool,
+              lastMeasuredGasByRoute: this.state.shadowLastMeasuredGas,
             })
           : await requoteSingleRoute({
               provider,
@@ -778,6 +779,7 @@ export class LocalPaperBot {
         settings: fullSettings,
         discoveredPools: this.state.discoveredPools,
         trigger,
+        lastMeasuredGasByRoute: this.state.shadowLastMeasuredGas,
       });
 
       const summary = evaluateScanProfitability(sample.rows, {

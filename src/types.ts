@@ -408,6 +408,45 @@ export interface ShadowConfig {
 export type ScannerConnectionState = 'connected' | 'reconnecting' | 'disconnected';
 export type ShadowSchedulerState = 'running' | 'stopped' | 'waiting_rpc' | 'error';
 
+export interface ShadowAutoDiagnostics {
+  checkedAt: number;
+  evaluatedRoutes: number;
+  profitableRoutes: number;
+  eligibleRoutes: number;
+  skipCode:
+    | null
+    | 'auto_disabled'
+    | 'concurrency_lock'
+    | 'min_interval'
+    | 'rpc_rate_limit'
+    | 'hourly_cap'
+    | 'waiting_rpc'
+    | 'no_rows'
+    | 'all_stale'
+    | 'no_profitable'
+    | 'below_threshold'
+    | 'max_loan'
+    | 'duplicate_block'
+    | 'route_cooldown'
+    | 'error';
+  bestRouteLabel: string | null;
+  bestNetUsdc: number | null;
+  bestNetWeth: number | null;
+  minThresholdWeth: number;
+  minThresholdUsdc: number;
+  rejections: {
+    insufficientData: number;
+    blockInconsistent: number;
+    stale: number;
+    unsupportedRouter: number;
+    notProfitable: number;
+    belowThreshold: number;
+    exceedsMaxLoan: number;
+    duplicate: number;
+    cooldown: number;
+  };
+}
+
 export interface ShadowRuntimeMeta {
   autoRunning: boolean;
   schedulerState: ShadowSchedulerState;
@@ -421,6 +460,7 @@ export interface ShadowRuntimeMeta {
   suppressedRateLimits: number;
   lastAutoSimAt: number | null;
   lastAutoSkipReason: string | null;
+  lastAutoDiagnostics?: ShadowAutoDiagnostics | null;
   lastMeasuredGasByRoute: Record<
     string,
     {

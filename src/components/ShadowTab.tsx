@@ -251,6 +251,24 @@ export function ShadowTab({
         </div>
       </Panel>
 
+      {meta.lastAutoSkipReason && (
+        <div className="bg-[#0e172a] border border-slate-800/80 rounded-xl px-4 py-2.5 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <span className="text-slate-500 font-semibold uppercase tracking-wide text-[10px] mr-2">
+              Last Cycle
+            </span>
+            {meta.lastAutoSkipReason}
+          </span>
+          {meta.lastAutoDiagnostics && (
+            <span className="font-mono tabular-nums text-[11px] text-slate-400 whitespace-nowrap">
+              {meta.lastAutoDiagnostics.eligibleRoutes} eligible /{' '}
+              {meta.lastAutoDiagnostics.profitableRoutes} profitable /{' '}
+              {meta.lastAutoDiagnostics.evaluatedRoutes} routes
+            </span>
+          )}
+        </div>
+      )}
+
       {errorMessage && (
         <div className="bg-rose-500/10 border border-rose-500/25 rounded-xl px-4 py-3 text-xs text-rose-200">
           {errorMessage}

@@ -18,10 +18,14 @@ import {
 } from '../src/services/multiDexScanner.ts';
 import {
   DEFAULT_SHADOW_CONFIG,
-  isRouterSupportedForPool,
   runDeliberateFailureTest,
   runShadowSimulation,
 } from './shadowSimulator.ts';
+import {
+  evaluateShadowAutoEligibility,
+  makeShadowDedupKey,
+  makeShadowRouteId,
+} from './shadowEligibility.ts';
 import type {
   ArbSettings,
   BlockConsistencyInfo,
@@ -32,6 +36,7 @@ import type {
   QuoteRow,
   ScanSample,
   ScannerConnectionState,
+  ShadowAutoDiagnostics,
   ShadowConfig,
   ShadowRuntimeMeta,
   ShadowSchedulerState,
@@ -371,6 +376,7 @@ export class LocalPaperBot {
   private activeShadowCount = 0;
   private shadowRpcTimestamps: number[] = [];
   private lastShadowRunAt = 0;
+  private lastAutoDiagnostics: ShadowAutoDiagnostics | null = null;
   private failStreak = 0;
   private nextRetryAt = 0;
   private serverStartedAt = Date.now();
@@ -1100,6 +1106,31 @@ export class LocalPaperBot {
   }
 
   private pickBestSupportedRow(rows: QuoteRow[]): QuoteRow | null {
+    const decision = evaluateShadowAutoEligibility({
+      rows,
+      discoveredPools: this.state.discoveredPools,
+      shadowConfig: {
+        ...this.state.shadowConfig,
+        autoEnabled: true,
+        minIntervalMs: 0,
+        maxConcurrentSimulations: Number.MAX_SAFE_INTEGER,
+        maxRpcRequestsPerMinute: Number.MAX_SAFE_INTEGER,
+        maxSimulationsPerHour: Number.MAX_SAFE_INTEGER,
+        maxLoanWeth: Number.MAX_SAFE_INTEGER,
+        routeCooldownMs: 0,
+      },
+      scannerThresholdWeth: 0,
+      minNetProfitUsdc: 0,
+      nowMs: Date.now(),
+      activeShadowCount: 0,
+      lastShadowRunAt: 0,
+      rpcRequestsLastMinute: 0,
+      recentAutoSimCount: 0,
+      simulatedShadowKeys: [],
+      shadowRouteCooldowns: {},
+    });
+    if (decision.selected) return decision.selected;
+    // Manual fallback only (used by Run Simulate Best Route / deliberate failure tests, never auto):
     const eligible = rows.filter((r) => {
       if (r.blockNumber <= 0 || r.netWeth === null || r.usdcOut === null || r.wethOut === null) {
         return false;
@@ -1107,12 +1138,7 @@ export class LocalPaperBot {
       if (r.status === 'INSUFFICIENT DATA' || r.status === 'RPC ERROR') return false;
       if (r.blockConsistent === false) return false;
       const { sellPool, buyPool } = this.findPoolsForRow(r);
-      return Boolean(
-        sellPool?.included &&
-          buyPool?.included &&
-          isRouterSupportedForPool(sellPool) &&
-          isRouterSupportedForPool(buyPool)
-      );
+      return Boolean(sellPool?.included && buyPool?.included && sellPool.quoterAddress && buyPool.quoterAddress);
     });
     if (eligible.length === 0) return null;
     eligible.sort((a, b) => (b.netUsdc ?? -Infinity) - (a.netUsdc ?? -Infinity));
@@ -1135,11 +1161,11 @@ export class LocalPaperBot {
   }
 
   private makeShadowRouteId(row: QuoteRow): string {
-    return `${row.sizeWeth}:${row.sellPoolLabel ?? row.tierA}->${row.buyPoolLabel ?? row.tierB}`;
+    return makeShadowRouteId(row);
   }
 
   private makeShadowDedupKey(row: QuoteRow): string {
-    return `${row.blockNumber}:${this.makeShadowRouteId(row)}`;
+    return makeShadowDedupKey(row);
   }
 
   private recordShadowResult(result: ShadowSimulationResult, dedupKey?: string): void {
@@ -1170,93 +1196,60 @@ export class LocalPaperBot {
     }
   }
 
-  private async maybeRunAutoShadow(
-    rows: QuoteRow[],
-    freshOpps: QuoteRow[],
-    nowMs: number
-  ): Promise<void> {
+  private async maybeRunAutoShadow(rows: QuoteRow[], nowMs: number): Promise<void> {
     const cfg = this.state.shadowConfig;
-    if (!cfg.autoEnabled) return;
-    if (this.activeShadowCount >= cfg.maxConcurrentSimulations) {
-      this.state.shadowLastAutoSkipReason = `Max concurrent simulations reached (${this.activeShadowCount}/${cfg.maxConcurrentSimulations}).`;
-      return;
-    }
-    if (nowMs - this.lastShadowRunAt < cfg.minIntervalMs) {
-      return;
-    }
-
-    const rpcUsedLastMin = this.getShadowRpcRequestsLastMinute(nowMs);
-    if (rpcUsedLastMin + 8 > cfg.maxRpcRequestsPerMinute) {
-      this.state.shadowSuppressedRateLimits += 1;
-      this.state.shadowLastAutoSkipReason = `RPC request limit reached (${rpcUsedLastMin}/${cfg.maxRpcRequestsPerMinute} req/min).`;
-      this.saveToDisk();
-      return;
-    }
-
     const hourAgo = nowMs - 3_600_000;
     const recentAutoCount = this.state.shadowSimulations.filter(
       (s) => s.trigger === 'auto' && s.timestamp >= hourAgo
     ).length;
-    if (recentAutoCount >= cfg.maxSimulationsPerHour) {
-      this.state.shadowSuppressedRateLimits += 1;
-      this.state.shadowLastAutoSkipReason = `Hourly simulation cap reached (${recentAutoCount}/${cfg.maxSimulationsPerHour}).`;
-      this.saveToDisk();
-      return;
-    }
-
-    let candidate: QuoteRow | null = this.pickBestSupportedRow(freshOpps);
-    if (!candidate && cfg.simulateTopWhenNoneProfitable) {
-      candidate = this.pickBestSupportedRow(rows);
-    }
-    if (!candidate) {
-      this.state.shadowLastAutoSkipReason =
-        'No fresh, block-consistent, router-supported profitable opportunity passed data-quality & liquidity gates.';
-      return;
-    }
-
-    // Shadow auto execution must never deliberately select an estimated losing route.
-    // Reuse Paper's configured minimum net-profit threshold as a conservative scanner gate.
+    const scannerThresholdWeth =
+      Math.max(0, this.state.settings.minNetProfitWeth) +
+      Math.max(0, this.state.settings.uncertaintyBufferWeth);
     const minNetProfitUsdc = Math.max(0, this.state.paperConfig.minAutoNetProfitUsdc);
-    if (
-      candidate.status !== 'PROFITABLE (ESTIMATED)' ||
-      candidate.netUsdc === null ||
-      !Number.isFinite(candidate.netUsdc) ||
-      candidate.netUsdc < minNetProfitUsdc
-    ) {
-      this.state.shadowLastAutoSkipReason =
-        candidate.netUsdc !== null && Number.isFinite(candidate.netUsdc)
-          ? `Candidate estimated net (${candidate.netUsdc.toFixed(2)}) is below the minimum threshold (${minNetProfitUsdc.toFixed(2)}) or is not estimated profitable.`
-          : 'Candidate is not estimated profitable or has incomplete net-profit data.';
-      this.saveToDisk();
+
+    const decision = evaluateShadowAutoEligibility({
+      rows,
+      discoveredPools: this.state.discoveredPools,
+      shadowConfig: cfg,
+      scannerThresholdWeth,
+      minNetProfitUsdc,
+      nowMs,
+      activeShadowCount: this.activeShadowCount,
+      lastShadowRunAt: this.lastShadowRunAt,
+      rpcRequestsLastMinute: this.getShadowRpcRequestsLastMinute(nowMs),
+      recentAutoSimCount: recentAutoCount,
+      simulatedShadowKeys: this.state.simulatedShadowKeys,
+      shadowRouteCooldowns: this.state.shadowRouteCooldowns,
+    });
+
+    this.lastAutoDiagnostics = decision.diagnostics;
+    const prevReason = this.state.shadowLastAutoSkipReason;
+    let countersChanged = false;
+
+    if (decision.suppressedDuplicatesDelta > 0) {
+      this.state.shadowSuppressedDuplicates += decision.suppressedDuplicatesDelta;
+      countersChanged = true;
+    }
+    if (decision.suppressedCooldownsDelta > 0) {
+      this.state.shadowSuppressedCooldowns += decision.suppressedCooldownsDelta;
+      countersChanged = true;
+    }
+    if (decision.suppressedRateLimitsDelta > 0) {
+      this.state.shadowSuppressedRateLimits += decision.suppressedRateLimitsDelta;
+      countersChanged = true;
+    }
+
+    if (!decision.selected || !decision.dedupKey || !decision.routeId) {
+      this.state.shadowLastAutoSkipReason = decision.skipReason;
+      if (countersChanged || prevReason !== decision.skipReason) {
+        this.saveToDisk();
+      }
       return;
     }
 
-    if (nowMs - candidate.timestamp > STALE_QUOTE_THRESHOLD_MS) {
-      this.state.shadowLastAutoSkipReason = 'Best candidate quote is stale.';
-      return;
-    }
-    if (candidate.sizeWeth > cfg.maxLoanWeth) {
-      this.state.shadowLastAutoSkipReason = `Candidate size (${candidate.sizeWeth} WETH) exceeds maxLoanWeth (${cfg.maxLoanWeth}).`;
-      return;
-    }
-
-    const dedupKey = this.makeShadowDedupKey(candidate);
-    if (this.state.simulatedShadowKeys.includes(dedupKey)) {
-      this.state.shadowSuppressedDuplicates += 1;
-      this.state.shadowLastAutoSkipReason = `Duplicate suppressed at L2 block #${candidate.blockNumber} (${candidate.sellPoolLabel} → ${candidate.buyPoolLabel}).`;
-      this.saveToDisk();
-      return;
-    }
-
-    const routeId = this.makeShadowRouteId(candidate);
-    const lastRouteRun = this.state.shadowRouteCooldowns[routeId] ?? 0;
-    if (nowMs - lastRouteRun < cfg.routeCooldownMs) {
-      this.state.shadowSuppressedCooldowns += 1;
-      const waitSec = Math.ceil((cfg.routeCooldownMs - (nowMs - lastRouteRun)) / 1000);
-      this.state.shadowLastAutoSkipReason = `Route cooldown active (${waitSec}s left for ${routeId}).`;
-      this.saveToDisk();
-      return;
-    }
+    const candidate = decision.selected;
+    const dedupKey = decision.dedupKey;
+    const routeId = decision.routeId;
 
     this.activeShadowCount += 1;
     this.lastShadowRunAt = nowMs;
@@ -1283,8 +1276,9 @@ export class LocalPaperBot {
         );
       }
       this.saveToDisk();
-    } catch {
-      this.state.shadowLastAutoSkipReason = 'Auto shadow simulation hit an unexpected error.';
+    } catch (err) {
+      this.state.shadowLastAutoSkipReason = `Auto shadow simulation failed: ${classifyRpcError(err)}`;
+      this.saveToDisk();
     } finally {
       this.activeShadowCount = Math.max(0, this.activeShadowCount - 1);
     }
@@ -1346,10 +1340,19 @@ export class LocalPaperBot {
     try {
       // Auto Shadow owns its read-only scan refresh cadence. It must not depend on
       // Paper Validation being enabled; scanOnce's paper-trade gates remain separate.
+      const hasFreshRows = (ts: number) =>
+        this.state.latestRows.length > 0 &&
+        this.state.latestRows.some(
+          (r) =>
+            r.quoteAgeMs <= STALE_QUOTE_THRESHOLD_MS &&
+            ts - r.timestamp <= STALE_QUOTE_THRESHOLD_MS
+        );
+
       let rpcHealthy =
         !this.state.lastError &&
         Boolean(this.state.lastSuccessAt) &&
-        nowMs - (this.state.lastSuccessAt ?? 0) <= STALE_QUOTE_THRESHOLD_MS;
+        nowMs - (this.state.lastSuccessAt ?? 0) <= STALE_QUOTE_THRESHOLD_MS &&
+        hasFreshRows(nowMs);
 
       if (!rpcHealthy) {
         await this.scanOnce('Auto Shadow RPC refresh');
@@ -1360,29 +1363,72 @@ export class LocalPaperBot {
           refreshedAt - (this.state.lastSuccessAt ?? 0) <= STALE_QUOTE_THRESHOLD_MS;
       }
 
+      const evalNowMs = Date.now();
       if (!rpcHealthy) {
         this.schedulerState = 'waiting_rpc';
-        this.state.shadowLastAutoSkipReason = this.state.lastError
+        const waitReason = this.state.lastError
           ? `Paused — RPC refresh failed: ${this.state.lastError}`
           : 'Paused — waiting for a fresh RPC scan.';
+        this.state.shadowLastAutoSkipReason = waitReason;
+        this.lastAutoDiagnostics = {
+          checkedAt: evalNowMs,
+          evaluatedRoutes: this.state.latestRows.length,
+          profitableRoutes: 0,
+          eligibleRoutes: 0,
+          skipCode: 'waiting_rpc',
+          bestRouteLabel: null,
+          bestNetUsdc: null,
+          bestNetWeth: null,
+          minThresholdWeth:
+            Math.max(0, this.state.settings.minNetProfitWeth) +
+            Math.max(0, this.state.settings.uncertaintyBufferWeth),
+          minThresholdUsdc: Math.max(0, this.state.paperConfig.minAutoNetProfitUsdc),
+          rejections: {
+            insufficientData: 0,
+            blockInconsistent: 0,
+            stale: this.state.latestRows.length,
+            unsupportedRouter: 0,
+            notProfitable: 0,
+            belowThreshold: 0,
+            exceedsMaxLoan: 0,
+            duplicate: 0,
+            cooldown: 0,
+          },
+        };
         return;
       }
 
       this.schedulerState = 'running';
-      const freshOpps = this.state.latestRows.filter(
-        (r) =>
-          r.status === 'PROFITABLE (ESTIMATED)' &&
-          r.netWeth !== null &&
-          r.gasCostWeth !== null &&
-          r.flashLoanFeeWeth !== null &&
-          r.blockNumber > 0 &&
-          r.quoteAgeMs <= STALE_QUOTE_THRESHOLD_MS &&
-          nowMs - r.timestamp <= STALE_QUOTE_THRESHOLD_MS
-      );
-      await this.maybeRunAutoShadow(this.state.latestRows, freshOpps, nowMs);
-    } catch {
+      await this.maybeRunAutoShadow(this.state.latestRows, evalNowMs);
+    } catch (err) {
       this.schedulerState = 'error';
-      this.state.shadowLastAutoSkipReason = 'Auto shadow scheduler encountered an unexpected error.';
+      const msg = `Auto shadow scheduler error: ${classifyRpcError(err)}`;
+      this.state.shadowLastAutoSkipReason = msg;
+      this.lastAutoDiagnostics = {
+        checkedAt: Date.now(),
+        evaluatedRoutes: this.state.latestRows.length,
+        profitableRoutes: 0,
+        eligibleRoutes: 0,
+        skipCode: 'error',
+        bestRouteLabel: null,
+        bestNetUsdc: null,
+        bestNetWeth: null,
+        minThresholdWeth:
+          Math.max(0, this.state.settings.minNetProfitWeth) +
+          Math.max(0, this.state.settings.uncertaintyBufferWeth),
+        minThresholdUsdc: Math.max(0, this.state.paperConfig.minAutoNetProfitUsdc),
+        rejections: {
+          insufficientData: 0,
+          blockInconsistent: 0,
+          stale: 0,
+          unsupportedRouter: 0,
+          notProfitable: 0,
+          belowThreshold: 0,
+          exceedsMaxLoan: 0,
+          duplicate: 0,
+          cooldown: 0,
+        },
+      };
     } finally {
       this.schedulerTickInFlight = false;
     }
@@ -1619,6 +1665,7 @@ export class LocalPaperBot {
         suppressedRateLimits: this.state.shadowSuppressedRateLimits,
         lastAutoSimAt: this.state.shadowLastAutoSimAt,
         lastAutoSkipReason: this.state.shadowLastAutoSkipReason,
+        lastAutoDiagnostics: this.lastAutoDiagnostics,
         lastMeasuredGasByRoute: this.state.shadowLastMeasuredGas,
       },
     };

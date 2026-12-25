@@ -13,7 +13,7 @@ test('scalp rejection attribution reconciles exclusive counts and reports overla
   const config = createDefaultScalpConfig();
   const report = runScalpRejectionAttribution({ symbol: 'BTCUSDT', interval: '5m', candles, config });
   const sum = Object.values(report.exclusiveRejections).reduce((a, b) => a + b, 0);
-  assert.equal(sum, report.evaluatedBars);
+  assert.equal(sum + report.candidateBars, report.evaluatedBars);
   assert.equal(report.evaluatedBars + report.warmupBars, candles.length);
   assert.ok(report.volumeRatio.median !== null);
   assert.ok(report.atrPct.p25 !== null);

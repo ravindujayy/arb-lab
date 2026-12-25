@@ -942,3 +942,26 @@ export interface ExecutionMatrixReport {
   summary: string;
 }
 
+
+
+export interface ScalpCostComponent {
+  key: 'entryFee' | 'exitFee' | 'spread' | 'slippage' | 'funding' | 'adverseSelection';
+  label: string;
+  pctOfNotional: number;
+}
+
+export interface ScalpCostScenario {
+  multiplier: number;
+  totalExpectedCostPct: number;
+  components: ScalpCostComponent[];
+  makerTpCostPct: number;
+  emergencyTakerCostPct: number;
+}
+
+export interface ScalpCostAttributionReport {
+  units: 'pct_of_notional';
+  winProbabilityUsed: number;
+  fundingMethod: 'configured_rate_estimate' | 'none_spot';
+  assumptions: string[];
+  scenarios: ScalpCostScenario[];
+}

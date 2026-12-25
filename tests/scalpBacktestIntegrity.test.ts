@@ -716,8 +716,20 @@ test('9. Symmetric perpetual funding signs for LONG/SHORT and positive/negative 
 
   // Verify SHORT trade in runScalpBacktest receives positive funding and pays negative funding
   const shortCandles = makeShortTriggerCandles(200);
-  const posFundHist: HistoricalFundingRate[] = [{ fundingTime: 0, fundingRate: 0.001, source: 'binance' }];
-  const negFundHist: HistoricalFundingRate[] = [{ fundingTime: 0, fundingRate: -0.001, source: 'binance' }];
+  const baseline = runScalpBacktest({
+    symbol: 'BTCUSDT',
+    interval: '5m',
+    source: 'binance',
+    marketType: 'usd_m_perpetual',
+    candles: shortCandles,
+    config: makeActiveConfig(),
+  });
+  const baselineShortTrade = baseline.trades.find((t) => t.side === 'SHORT');
+  assert.ok(baselineShortTrade, 'Expected a baseline SHORT trade to anchor the funding timestamp');
+  // Put the synthetic settlement strictly inside the trade interval; a rate before entry must not apply.
+  const settlementTime = baselineShortTrade.entryTime + 1;
+  const posFundHist: HistoricalFundingRate[] = [{ fundingTime: settlementTime, fundingRate: 0.001, source: 'binance' }];
+  const negFundHist: HistoricalFundingRate[] = [{ fundingTime: settlementTime, fundingRate: -0.001, source: 'binance' }];
   const runPos = runScalpBacktest({
     symbol: 'BTCUSDT',
     interval: '5m',

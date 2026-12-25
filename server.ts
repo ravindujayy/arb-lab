@@ -1122,7 +1122,7 @@ async function startServer() {
   app.get('/api/adaptive/scalp/profitability', (_req: Request, res: Response) => {
     try {
       const state = scalpStore.getState();
-      res.json({ ok: true, report: buildScalpProfitabilityReport(state.trades) });
+      res.json({ ok: true, report: buildScalpProfitabilityReport(scalpStore.getTradeHistory(500)) });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -1132,7 +1132,7 @@ async function startServer() {
   app.get('/api/adaptive/scalp/cost-ledger', (_req: Request, res: Response) => {
     try {
       const state = scalpStore.getState();
-      res.json({ ok: true, report: buildScalpPaperCostLedger(state.trades) });
+      res.json({ ok: true, report: buildScalpPaperCostLedger(scalpStore.getTradeHistory(500)) });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }

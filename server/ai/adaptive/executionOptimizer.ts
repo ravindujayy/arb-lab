@@ -374,6 +374,8 @@ export function evaluateNetExpectancy(params: {
   cfg: ScalpConfig;
   makerCfg: MakerSimConfig;
   pastTrades: RealisticScalpTradeRecord[];
+  /** Signal-bar open time; only trades closed strictly before this timestamp may inform the prior. */
+  asOfTimeMs?: number;
   costMultiplier?: number;
   minConfidence?: number;
   marketType?: MarketInstrumentType;
@@ -384,13 +386,19 @@ export function evaluateNetExpectancy(params: {
     cfg,
     makerCfg,
     pastTrades,
+    asOfTimeMs = Number.POSITIVE_INFINITY,
     costMultiplier = 1,
     minConfidence = 0.48,
     marketType = 'usd_m_perpetual',
   } = params;
 
   const mult = Math.max(0.5, costMultiplier);
-  const stylePast = pastTrades.filter((t) => t.style === candidate.style).slice(-30);
+  // Store history is newest-first; backtest history may be chronological. Normalize both
+  // by exit time, exclude trades not closed before this signal bar, then take the latest 30.
+  const stylePast = pastTrades
+    .filter((t) => t.style === candidate.style && Number.isFinite(t.exitTime) && t.exitTime < asOfTimeMs)
+    .sort((a, b) => b.exitTime - a.exitTime)
+    .slice(0, 30);
   const n = stylePast.length;
   const empiricalWins = stylePast.filter((t) => t.netPnlUsd > 0).length;
   const confAdjust = Math.max(-0.04, Math.min(0.05, (candidate.confidence - 0.58) * 0.16));

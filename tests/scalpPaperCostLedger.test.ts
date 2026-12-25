@@ -22,7 +22,7 @@ test('reconstructs closePosition accounting without double-counting entry impact
   assert.equal(report.trades, 1);
   assert.equal(report.reconciledTrades, 1);
   assert.equal(report.unreconciledTrades, 0);
-  assert.equal(report.derivedExitImpactUsd, 0.1);
+  assert.ok(Math.abs(report.derivedExitImpactUsd - 0.1) < 1e-10);
   assert.equal(report.reconstructedNetPnlUsd, 0.75);
   assert.equal(report.label, 'simulated_paper_records');
 });

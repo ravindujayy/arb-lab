@@ -15,6 +15,9 @@ export interface ScalpProfitabilityGroup {
   expectancyUsd: number;
   expectancyCi95LowUsd: number | null;
   expectancyCi95HighUsd: number | null;
+  expectancyCiMethod: 'circular_moving_block_bootstrap' | 'unavailable';
+  expectancyBootstrapIterations: number;
+  expectancyBootstrapBlockLength: number;
   profitFactor: number | null;
   netPnlUsd: number;
   maxDrawdownUsd: number;
@@ -52,6 +55,50 @@ function wilsonInterval(wins: number, n: number): [number, number] {
   return [Math.max(0, center - margin) * 100, Math.min(1, center + margin) * 100];
 }
 
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[index];
+}
+
+function stableSeed(key: string, pnl: number[]): number {
+  let hash = 2166136261;
+  const input = key + '|' + pnl.map(x => x.toPrecision(12)).join(',');
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0 || 1;
+}
+
+function blockBootstrapInterval(key: string, pnl: number[], iterations = 1000): {
+  low: number | null; high: number | null; blockLength: number;
+} {
+  const n = pnl.length;
+  const blockLength = n > 1 ? Math.max(1, Math.ceil(Math.cbrt(n))) : 0;
+  if (n < 2) return { low: null, high: null, blockLength };
+  let seed = stableSeed(key, pnl);
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const means = new Array<number>(iterations);
+  for (let iteration = 0; iteration < iterations; iteration++) {
+    let sum = 0;
+    let sampled = 0;
+    while (sampled < n) {
+      const start = Math.floor(random() * n);
+      for (let offset = 0; offset < blockLength && sampled < n; offset++) {
+        sum += pnl[(start + offset) % n];
+        sampled++;
+      }
+    }
+    means[iteration] = sum / n;
+  }
+  means.sort((a, b) => a - b);
+  return { low: percentile(means, 0.025), high: percentile(means, 0.975), blockLength };
+}
+
 function summarize(key: string, records: ScalpTradeRecord[], minTrades: number): ScalpProfitabilityGroup {
   const chronological = [...records].sort((a, b) => a.exitTime - b.exitTime || a.entryTime - b.entryTime);
   const pnl = chronological.map(t => finite(t.netPnlUsd) ? t.netPnlUsd : 0);
@@ -59,10 +106,7 @@ function summarize(key: string, records: ScalpTradeRecord[], minTrades: number):
   const losses = pnl.filter(x => x < 0).length;
   const netPnlUsd = pnl.reduce((a, b) => a + b, 0);
   const expectancyUsd = pnl.length ? netPnlUsd / pnl.length : 0;
-  const variance = pnl.length > 1
-    ? pnl.reduce((sum, value) => sum + (value - expectancyUsd) ** 2, 0) / (pnl.length - 1)
-    : 0;
-  const standardError = pnl.length > 1 ? Math.sqrt(variance / pnl.length) : 0;
+  const expectancyCi = blockBootstrapInterval(key, pnl);
   const ci = wilsonInterval(wins, pnl.length);
   let equity = 0;
   let peak = 0;
@@ -78,8 +122,8 @@ function summarize(key: string, records: ScalpTradeRecord[], minTrades: number):
     records.length ? records.reduce((sum, t) => sum + (finite(pick(t)) ? pick(t) as number : 0), 0) / records.length : 0;
   const estimatedFundingTrades = records.filter(t => t.fundingSource === 'estimated_fallback').length;
   const missingFundingSourceTrades = records.filter(t => !t.fundingSource).length;
-  const lower = pnl.length > 1 ? expectancyUsd - 1.96 * standardError : null;
-  const upper = pnl.length > 1 ? expectancyUsd + 1.96 * standardError : null;
+  const lower = expectancyCi.low;
+  const upper = expectancyCi.high;
   const status: ScalpProfitabilityStatus = records.length < minTrades
     ? 'insufficient_sample'
     : lower !== null && lower > 0
@@ -93,6 +137,9 @@ function summarize(key: string, records: ScalpTradeRecord[], minTrades: number):
     winRatePct: records.length ? wins / records.length * 100 : 0,
     winRateCi95LowPct: ci[0], winRateCi95HighPct: ci[1],
     expectancyUsd, expectancyCi95LowUsd: lower, expectancyCi95HighUsd: upper,
+    expectancyCiMethod: pnl.length > 1 ? 'circular_moving_block_bootstrap' : 'unavailable',
+    expectancyBootstrapIterations: pnl.length > 1 ? 1000 : 0,
+    expectancyBootstrapBlockLength: expectancyCi.blockLength,
     profitFactor: grossLosses > 0 ? grossWins / grossLosses : grossWins > 0 ? null : 0,
     netPnlUsd, maxDrawdownUsd,
     avgFeesUsd: avg(t => t.feesUsd),
@@ -131,6 +178,6 @@ export function buildScalpProfitabilityReport(
       .sort((a, b) => b.trades - a.trades || a.style.localeCompare(b.style)),
     regimes: [...regimes.entries()].map(([regime, rows]) => ({ ...summarize(regime, rows, minTradesForEvidence), regime }))
       .sort((a, b) => b.trades - a.trades || a.regime.localeCompare(b.regime)),
-    note: 'Simulated PAPER records only, limited to the latest 500 stored trades. 95% expectancy intervals use a normal approximation; win-rate intervals use Wilson score. Positive/negative evidence requires the entire expectancy interval to be above/below zero and at least the minimum sample. Funding may be estimated, not exchange-settled. Results are descriptive, not proof of future profitability.',
+    note: 'Simulated PAPER records only, limited to the latest 500 stored trades. 95% expectancy intervals use a deterministic 1,000-replicate circular moving-block bootstrap (block length ceil(cuberoot(n))) to partially account for serial dependence; win-rate intervals use Wilson score. Positive/negative evidence requires the entire expectancy interval to be above/below zero and at least the minimum sample. Funding may be estimated, not exchange-settled. Results are descriptive, not proof of future profitability.',
   };
 }

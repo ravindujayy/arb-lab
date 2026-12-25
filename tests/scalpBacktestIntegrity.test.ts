@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { MarketKlinesResponse, OhlcvCandle } from '../src/aiTypes.ts';
-import type { ScalpConfig, ScalpInterval } from '../src/scalpTypes.ts';
+import type { RealisticScalpTradeRecord, ScalpConfig, ScalpInterval } from '../src/scalpTypes.ts';
 import {
   assertPerpetualMarketData,
   fetchFuturesKlines,
@@ -1357,4 +1357,47 @@ test('25-26. Default ScalpPaperStore remains strictly PAPER mode with liveModeLo
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+// 27. Bayesian prior uses latest closed style trades, regardless of storage ordering, and excludes future exits
+test('27. Bayesian history selects the latest 30 closed style trades and excludes future trades', () => {
+  const cfg = createDefaultScalpConfig();
+  const makerCfg = createDefaultMakerSimConfig();
+  const candidate = {
+    style: 'ema_pullback' as const,
+    side: 'LONG' as const,
+    confidence: 0.58,
+    rationale: 'history ordering regression',
+    targetGrossPct: 0.75,
+    stopGrossPct: 0.5,
+    expectedNetPct: 0.1,
+    rewardToRiskNet: 1,
+  };
+  const makeTrade = (exitTime: number, netPnlUsd: number) => ({
+    style: 'ema_pullback',
+    exitTime,
+    netPnlUsd,
+  }) as unknown as RealisticScalpTradeRecord;
+
+  // Mirror ScalpPaperStore: newest-first. Ten latest closed trades won; older trades lost.
+  const newestFirst = [
+    ...Array.from({ length: 5 }, (_, i) => makeTrade(11_000 + i, 1)), // future: must be excluded
+    ...Array.from({ length: 10 }, (_, i) => makeTrade(9_000 - i * 10, 1)),
+    ...Array.from({ length: 25 }, (_, i) => makeTrade(8_000 - i * 10, -1)),
+  ];
+
+  const estimate = evaluateNetExpectancy({
+    candidate,
+    interval: '5m',
+    cfg,
+    makerCfg,
+    pastTrades: newestFirst,
+    asOfTimeMs: 10_000,
+  });
+
+  assert.equal(estimate.sampleSizeForPrior, 30, 'Only the latest 30 eligible closed trades should be sampled');
+  assert.ok(
+    Math.abs(estimate.winProbUsed - 0.38) < 1e-12,
+    `Expected 10 wins shrunk by 10 prior observations to 38%, got ${estimate.winProbUsed}`
+  );
 });

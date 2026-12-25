@@ -9,12 +9,14 @@ import {
   buildScalpIndicators,
   computeRollingVwap,
   computeScalpCostBreakdown,
+  computeRealisticMakerCostModel,
   createDefaultScalpConfig,
   evaluateScalpBar,
   evaluateScalpGates,
   runScalpBacktest,
 } from '../server/ai/adaptive/scalpEngine.ts';
 import { ScalpPaperStore } from '../server/ai/adaptive/scalpStore.ts';
+import { createDefaultMakerSimConfig } from '../server/ai/adaptive/makerExecutionSim.ts';
 
 function makeCandles(
   count: number,
@@ -39,6 +41,36 @@ function makeCandles(
   }
   return out;
 }
+
+
+test('Realistic maker cost model exposes reconcilable maker, emergency, and blended components', () => {
+  const cfg = createDefaultScalpConfig();
+  const makerCfg = createDefaultMakerSimConfig();
+  const model = computeRealisticMakerCostModel({
+    cfg, makerCfg, interval: '5m', side: 'LONG', winProb: 0.6,
+  });
+  const maker = model.makerTpExit;
+  const emergency = model.emergencyTakerExit;
+  const blended = model.blendedRoundTrip;
+
+  assert.equal(model.units, 'pct_of_notional');
+  assert.equal(maker.spreadPct, 0, 'Resting maker TP must not be charged spread crossing');
+  assert.equal(maker.slippagePct, 0, 'Resting maker TP must not be charged taker slippage');
+  assert.ok(Math.abs(maker.totalCostPct - (
+    maker.entryFeePct + maker.exitFeePct + maker.fundingPct + maker.adverseSelectionBasePct
+  )) < 1e-10);
+  assert.ok(Math.abs(emergency.totalCostPct - (
+    emergency.entryFeePct + emergency.exitFeePct + emergency.halfSpreadPct +
+    emergency.slippagePct + emergency.adverseSelectionPct + emergency.fundingPct
+  )) < 1e-10);
+  assert.ok(Math.abs(blended.totalExpectedCostPct - (
+    blended.entryFeePct + blended.exitFeeBlendedPct + blended.spreadBlendedPct +
+    blended.slippageBlendedPct + blended.fundingPct + blended.expectedAdverseSelectionPct
+  )) < 1e-10);
+  assert.ok(Math.abs(blended.totalExpectedCostPct - (
+    blended.winProbUsed * maker.totalCostPct + blended.lossProb * emergency.totalCostPct
+  )) < 1e-10, 'Blended cost must reconcile to conditional maker-TP and emergency exits');
+});
 
 test('Scalp cost math distinguishes maker vs taker and blocks unprofitable tiny taker targets', () => {
   const makerCfg = createDefaultScalpConfig({

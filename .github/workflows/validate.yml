@@ -24,5 +24,8 @@ jobs:
       - name: Type-check
         run: bun run lint
 
+      - name: Scalp integrity tests
+        run: bun test tests/scalpBacktestIntegrity.test.ts
+
       - name: Build frontend
         run: bun run build

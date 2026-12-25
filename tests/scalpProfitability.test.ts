@@ -48,3 +48,21 @@ test('profitability report marks estimated funding and excludes malformed record
   assert.equal(report.totalTrades, 1);
   assert.equal(report.styles[0].estimatedFundingTrades, 1);
 });
+
+
+test('execution-model groups stay separate and use deterministic block-bootstrap intervals', () => {
+  const rows = Array.from({ length: 60 }, (_, i) => {
+    const row = trade(i + 1, 'micro_trend', 'STRONG_UPTREND', i % 2 === 0 ? 1 : -0.2);
+    row.executionModel = i < 30 ? 'realistic_maker_limit_sim' : 'naive_touch_baseline';
+    return row;
+  });
+  const first = buildScalpProfitabilityReport(rows);
+  const second = buildScalpProfitabilityReport(rows);
+  assert.equal(first.executionModels.length, 2);
+  assert.deepEqual(first.executionModels.map(x => x.executionModel), second.executionModels.map(x => x.executionModel));
+  assert.deepEqual(first.executionModels.map(x => [x.expectancyCi95LowUsd, x.expectancyCi95HighUsd]),
+    second.executionModels.map(x => [x.expectancyCi95LowUsd, x.expectancyCi95HighUsd]));
+  assert.equal(first.executionModels[0].trades, 30);
+  assert.equal(first.executionModels[0].bootstrapIterations, 1000);
+  assert.ok(first.executionModels[0].bootstrapBlockLength >= 2);
+});

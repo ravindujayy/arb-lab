@@ -29,16 +29,16 @@ export function ScalpProfitabilityPanel() {
   };
   useEffect(() => { void load(); }, []);
 
-  const table = (title: string, rows: Array<ScalpProfitabilityGroup & { style?: string; regime?: string }>, name: 'style' | 'regime') => (
+  const table = (title: string, rows: Array<ScalpProfitabilityGroup & { style?: string; regime?: string; executionModel?: string }>, name: 'style' | 'regime' | 'executionModel') => (
     <div className="space-y-2">
       <h4 className="text-xs font-semibold text-slate-200">{title}</h4>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-[11px]">
           <thead className="text-slate-500 border-b border-slate-700"><tr>
-            {['Group','N','Win rate (95% CI)','Net expectancy (95% CI)','PF','Net P&L','Max DD','Avg fees','Evidence'].map(x => <th key={x} className="px-2 py-2 text-right first:text-left font-medium">{x}</th>)}
+            {['Group','N','Win rate (95% CI)','Net expectancy (block-bootstrap 95% CI)','PF','Net P&L','Max DD','Avg fees','Evidence'].map(x => <th key={x} className="px-2 py-2 text-right first:text-left font-medium">{x}</th>)}
           </tr></thead>
           <tbody>{rows.map(row => <tr key={row.key} className="border-b border-slate-800 text-slate-300">
-            <td className="px-2 py-2 font-medium text-left">{name === 'style' ? row.style : row.regime}</td>
+            <td className="px-2 py-2 font-medium text-left">{name === 'style' ? row.style : name === 'regime' ? row.regime : row.executionModel}</td>
             <td className="px-2 py-2 text-right tabular-nums">{row.trades}</td>
             <td className="px-2 py-2 text-right tabular-nums">{row.winRatePct.toFixed(1)}% ({row.winRateCi95LowPct.toFixed(0)}–{row.winRateCi95HighPct.toFixed(0)}%)</td>
             <td className="px-2 py-2 text-right tabular-nums">{usd(row.expectancyUsd)} {row.expectancyCi95LowUsd === null ? '(—)' : `(${usd(row.expectancyCi95LowUsd)} to ${usd(row.expectancyCi95HighUsd!)})`}</td>
@@ -71,7 +71,8 @@ export function ScalpProfitabilityPanel() {
       </div>
       {table('By strategy style', report.styles, 'style')}
       {table('By entry market regime', report.regimes, 'regime')}
-      <p className="text-[10px] leading-relaxed text-amber-200/80">{report.note} *Profit factor is undefined when there are no losing trades. Average fees are shown separately. Spread, slippage, funding and adverse selection are recorded diagnostics and are not added into this column; some execution impact is already reflected in net P&L. Funding may be estimated.</p>
+      {table('By execution model', report.executionModels, 'executionModel')}
+      <p className="text-[10px] leading-relaxed text-amber-200/80">{report.note} *Profit factor is undefined when there are no losing trades. Average fees are shown separately. Expectancy intervals use a moving-block bootstrap; win-rate intervals remain Wilson intervals. Spread, slippage, funding and adverse selection are recorded diagnostics and are not added into this column; some execution impact is already reflected in net P&L. Funding may be estimated.</p>
     </>}
   </section>;
 }

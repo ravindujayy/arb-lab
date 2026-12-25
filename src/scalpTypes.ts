@@ -1007,6 +1007,8 @@ export interface ScalpProfitabilityGroup {
   expectancyUsd: number;
   expectancyCi95LowUsd: number | null;
   expectancyCi95HighUsd: number | null;
+  bootstrapBlockLength: number;
+  bootstrapIterations: number;
   profitFactor: number | null;
   netPnlUsd: number;
   maxDrawdownUsd: number;
@@ -1027,5 +1029,6 @@ export interface ScalpProfitabilityReport {
   totalTrades: number;
   styles: Array<ScalpProfitabilityGroup & { style: ScalpStyle }>;
   regimes: Array<ScalpProfitabilityGroup & { regime: MarketRegime }>;
+  executionModels: Array<ScalpProfitabilityGroup & { executionModel: string }>;
   note: string;
 }

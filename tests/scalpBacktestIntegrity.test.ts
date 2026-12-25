@@ -8,6 +8,7 @@ import type { RealisticScalpTradeRecord, ScalpConfig, ScalpInterval } from '../s
 import {
   assertPerpetualMarketData,
   fetchFuturesKlines,
+  fetchFuturesFundingHistory,
   resolveFundingRate8hAtTime,
   type HistoricalFundingRate,
 } from '../server/ai/futuresMarketData.ts';
@@ -173,6 +174,32 @@ function makeActiveConfig(overrides: Partial<ScalpConfig> = {}): ScalpConfig {
 }
 
 // 1. No overlapping historical trade intervals
+
+test('funding history rejects gaps larger than the symbol-specific settlement interval', async () => {
+  const start = Date.UTC(2026, 11, 20, 10, 0, 0);
+  const end = Date.UTC(2026, 11, 20, 12, 0, 0);
+  const oneHour = 60 * 60 * 1000;
+  const result = await fetchFuturesFundingHistory('BTCUSDT', 'binance', {
+    startTimeMs: start,
+    endTimeMs: end,
+    fetchJsonFn: async (url: string) => {
+      if (url.includes('/fapi/v1/fundingInfo')) {
+        return [{ symbol: 'BTCUSDT', fundingIntervalHours: 1 }];
+      }
+      if (url.includes('/fapi/v1/fundingRate')) {
+        return [
+          { fundingTime: start - oneHour, fundingRate: '0.0001' },
+          { fundingTime: start + oneHour, fundingRate: '0.0001' },
+          { fundingTime: end, fundingRate: '0.0001' },
+        ];
+      }
+      throw new Error('fallback exchange intentionally unavailable in this test');
+    },
+  });
+  assert.equal(result.status, 'PARTIAL');
+  assert.match(result.note, /coverage could not be proven/i);
+});
+
 test('1. No overlapping historical trade intervals in both scalp and realistic backtests', () => {
   const candles = makeVolatileScalpCandles(260);
   const realCandles = makeRealisticTestCandles(320);
@@ -1496,6 +1523,7 @@ test('funding history paginates Binance until the requested window is covered', 
   const calls: URL[] = [];
   const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
     const url = new URL(rawUrl);
+    if (url.pathname.endsWith('/fapi/v1/fundingInfo')) return [];
     calls.push(url);
     const start = Number(url.searchParams.get('startTime') ?? 0);
     const rows = start <= 0
@@ -1517,6 +1545,9 @@ test('funding history paginates Bybit backwards and preserves the lower time bou
   const calls: URL[] = [];
   const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
     const url = new URL(rawUrl);
+    if (url.pathname.endsWith('/v5/market/instruments-info')) {
+      return { retCode: 0, result: { list: [{ fundingInterval: '1' }] } };
+    }
     calls.push(url);
     const end = Number(url.searchParams.get('endTime'));
     const list = end > 10_000
@@ -1538,6 +1569,9 @@ test('funding history paginates OKX using its older-than cursor', async () => {
   const calls: URL[] = [];
   const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
     const url = new URL(rawUrl);
+    if (url.pathname.endsWith('/api/v5/public/funding-rate')) {
+      return { code: '0', data: [{ fundingTime: '0', nextFundingTime: '1000' }] };
+    }
     calls.push(url);
     const after = Number(url.searchParams.get('after') ?? Infinity);
     const data = after === Infinity

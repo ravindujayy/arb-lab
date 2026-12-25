@@ -222,7 +222,7 @@ export function AdaptiveAiTab() {
         <KpiCard
           label="Market Regime (HMM)"
           value={decision ? decision.regime.regime.replace('_', ' ') : '—'}
-          meta={decision ? `Conf ${(decision.regime.confidence * 100).toFixed(0)}% · ADX ${decision.regime.features.adx.toFixed(1)}` : 'Online forward filter'}
+          meta={decision ? `Filter score ${(decision.regime.confidence * 100).toFixed(0)}% · ADX ${decision.regime.features.adx.toFixed(1)}` : 'Online forward filter · uncalibrated'}
           tone={decision ? regimeTone(decision.regime.regime) : 'neutral'}
         />
         <KpiCard
@@ -398,8 +398,8 @@ export function AdaptiveAiTab() {
 
             <Panel className="p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-slate-100">HMM Regime Probabilities</h3>
-                <span className="text-[11px] text-slate-500">Causal</span>
+                <h3 className="text-sm font-semibold text-slate-100">HMM Forward-Filter Distribution</h3>
+                <span className="text-[11px] text-amber-300">Causal · not calibrated probabilities</span>
               </div>
               {decision ? (
                 <div className="space-y-2">

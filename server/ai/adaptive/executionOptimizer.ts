@@ -1130,6 +1130,7 @@ export function runRealisticScalpBacktest(params: {
             cfg: config,
             makerCfg: makerConfig,
             pastTrades: trades,
+            asOfTimeMs: safeCandles[sigIdx].openTime,
             costMultiplier: mult,
             minConfidence: 0.48,
             marketType,

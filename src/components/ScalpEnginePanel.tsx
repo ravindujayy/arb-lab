@@ -340,6 +340,8 @@ export function ScalpEnginePanel() {
         </div>
       </Panel>
 
+      <ScalpCostAttributionPanel interval={interval} />
+
       {error && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">{error}</div>
       )}

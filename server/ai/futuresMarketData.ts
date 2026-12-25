@@ -230,6 +230,39 @@ async function fetchOkxSwapKlines(
   return { candles, contractSymbol: instId };
 }
 
+async function resolveFundingIntervalMs(
+  symbol: string,
+  source: ExchangeSource,
+  fetchJson: (url: string, timeoutMs?: number) => Promise<unknown>
+): Promise<number | null> {
+  if (source === 'binance') {
+    const data = await fetchJson('https://fapi.binance.com/fapi/v1/fundingInfo') as Array<{
+      symbol?: string; fundingIntervalHours?: number;
+    }>;
+    if (!Array.isArray(data)) return null;
+    const adjusted = data.find((row) => row.symbol === symbol);
+    const hours = adjusted?.fundingIntervalHours ?? 8;
+    return Number.isFinite(hours) && hours > 0 ? hours * 60 * 60 * 1000 : null;
+  }
+  if (source === 'bybit') {
+    const qs = new URLSearchParams({ category: 'linear', symbol });
+    const data = await fetchJson(`https://api.bybit.com/v5/market/instruments-info?${qs.toString()}`) as {
+      retCode?: number; result?: { list?: Array<{ fundingInterval?: number | string }> };
+    };
+    if (data?.retCode !== undefined && data.retCode !== 0) return null;
+    const minutes = Number(data?.result?.list?.[0]?.fundingInterval);
+    return Number.isFinite(minutes) && minutes > 0 ? minutes * 60 * 1000 : null;
+  }
+  const instId = toOkxSwapInstId(symbol);
+  const data = await fetchJson(
+    `https://www.okx.com/api/v5/public/funding-rate?instId=${encodeURIComponent(instId)}`
+  ) as { code?: string; data?: Array<{ fundingTime?: string; nextFundingTime?: string }> };
+  if (data?.code !== undefined && data.code !== '0') return null;
+  const row = data?.data?.[0];
+  const interval = Number(row?.nextFundingTime) - Number(row?.fundingTime);
+  return Number.isFinite(interval) && interval > 0 ? interval : null;
+}
+
 export async function fetchFuturesFundingHistory(
   rawSymbol: string,
   preferredSource?: ExchangeSource,
@@ -260,15 +293,19 @@ export async function fetchFuturesFundingHistory(
   const errors: string[] = [];
   let bestPartial: HistoricalFundingRate[] = [];
 
-  // Funding schedules can be shorter than eight hours for some contracts. The
-  // eight-hour guard is only a conservative outer coverage tolerance, not a
-  // fabricated settlement schedule.
-  const coverageToleranceMs = 8 * 60 * 60 * 1000;
-  const queryStart = requestedStart === undefined ? undefined : Math.max(0, requestedStart - coverageToleranceMs);
   const queryEnd = requestedEnd;
 
   for (const src of order) {
     try {
+      // Use the exchange's symbol-specific settlement interval. If unavailable,
+      // this source cannot prove complete requested-window coverage.
+      const coverageToleranceMs = await resolveFundingIntervalMs(symbol, src, fetchJson);
+      if (coverageToleranceMs === null) {
+        throw new Error('symbol-specific funding interval could not be established');
+      }
+      const queryStart = requestedStart === undefined
+        ? undefined
+        : Math.max(0, requestedStart - coverageToleranceMs);
       const collected: HistoricalFundingRate[] = [];
       let reachedStart = false;
       let reachedEnd = false;
@@ -389,7 +426,11 @@ export async function fetchFuturesFundingHistory(
       const endCovered = requestedEnd === undefined
         ? exhausted
         : last !== undefined && last >= requestedEnd - coverageToleranceMs;
-      const complete = hasWindow && startCovered && endCovered && (exhausted || (reachedStart && reachedEnd));
+      const maxObservedGapCovered = unique.every((rate, index) =>
+        index === 0 || rate.fundingTime - unique[index - 1].fundingTime <= coverageToleranceMs
+      );
+      const complete = hasWindow && startCovered && endCovered && maxObservedGapCovered &&
+        (exhausted || (reachedStart && reachedEnd));
       if (unique.length && complete) {
         return {
           rates: unique,

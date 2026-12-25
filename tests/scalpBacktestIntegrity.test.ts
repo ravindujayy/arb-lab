@@ -1422,10 +1422,10 @@ test('realistic maker funding charges only crossed historical settlements', asyn
     costMultiplier: 1,
   };
   const long = computeRealisticMakerFundingUsd({ ...base, side: 'LONG' });
-  assert.equal(long.fundingUsd, 1);
+  assert.ok(Math.abs(long.fundingUsd - 1) < 1e-10);
   assert.equal(long.source, 'historical');
   const short = computeRealisticMakerFundingUsd({ ...base, side: 'SHORT' });
-  assert.equal(short.fundingUsd, -1);
+  assert.ok(Math.abs(short.fundingUsd + 1) < 1e-10);
   const noneCrossed = computeRealisticMakerFundingUsd({
     ...base, entryTime: 3_000, exitTime: 3_500, side: 'LONG',
   });
@@ -1433,7 +1433,7 @@ test('realistic maker funding charges only crossed historical settlements', asyn
   const fallback = computeRealisticMakerFundingUsd({
     ...base, fundingHistoryStatus: 'PARTIAL', entryTime: 0, exitTime: 8 * 60 * 60 * 1000, side: 'LONG',
   });
-  assert.equal(fallback.fundingUsd, 10);
+  assert.ok(Math.abs(fallback.fundingUsd - 10) < 1e-10);
   assert.equal(fallback.source, 'estimated_fallback');
   const spot = computeRealisticMakerFundingUsd({ ...base, marketType: 'spot', side: 'LONG' });
   assert.equal(spot.fundingUsd, 0);

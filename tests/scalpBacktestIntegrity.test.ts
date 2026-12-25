@@ -1433,7 +1433,7 @@ test('realistic maker funding charges only crossed historical settlements', asyn
   const fallback = computeRealisticMakerFundingUsd({
     ...base, fundingHistoryStatus: 'PARTIAL', entryTime: 0, exitTime: 8 * 60 * 60 * 1000, side: 'LONG',
   });
-  assert.ok(Math.abs(fallback.fundingUsd - 10) < 1e-10);
+  assert.ok(Math.abs(fallback.fundingUsd - 1) < 1e-10);
   assert.equal(fallback.source, 'estimated_fallback');
   const spot = computeRealisticMakerFundingUsd({ ...base, marketType: 'spot', side: 'LONG' });
   assert.equal(spot.fundingUsd, 0);

@@ -13,6 +13,7 @@ import { StrategySearchManager } from './server/ai/searchEngine.ts';
 import { AdaptiveAiStore } from './server/ai/adaptive/adaptiveStore.ts';
 import { ScalpPaperStore } from './server/ai/adaptive/scalpStore.ts';
 import { buildScalpCostAttribution } from './server/ai/adaptive/costAttribution.ts';
+import { buildScalpPaperCostLedger } from './server/ai/adaptive/scalpPaperCostLedger.ts';
 import type { ScalpInterval } from './src/scalpTypes.ts';
 import { validateStrategyConfig } from './server/ai/strategyEngine.ts';
 import {
@@ -1113,6 +1114,16 @@ async function startServer() {
       res.json({ ok: true, report });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Read-only ledger over stored simulated PAPER trade records; never changes trading state.
+  app.get('/api/adaptive/scalp/cost-ledger', (_req: Request, res: Response) => {
+    try {
+      const state = scalpStore.getState();
+      res.json({ ok: true, report: buildScalpPaperCostLedger(state.trades) });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 

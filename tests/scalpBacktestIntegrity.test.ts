@@ -1523,6 +1523,7 @@ test('funding history paginates Binance until the requested window is covered', 
   const calls: URL[] = [];
   const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
     const url = new URL(rawUrl);
+    if (url.pathname.endsWith('/fapi/v1/fundingInfo')) return [];
     calls.push(url);
     const start = Number(url.searchParams.get('startTime') ?? 0);
     const rows = start <= 0
@@ -1544,6 +1545,9 @@ test('funding history paginates Bybit backwards and preserves the lower time bou
   const calls: URL[] = [];
   const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
     const url = new URL(rawUrl);
+    if (url.pathname.endsWith('/v5/market/instruments-info')) {
+      return { retCode: 0, result: { list: [{ fundingInterval: '1' }] } };
+    }
     calls.push(url);
     const end = Number(url.searchParams.get('endTime'));
     const list = end > 10_000
@@ -1565,6 +1569,9 @@ test('funding history paginates OKX using its older-than cursor', async () => {
   const calls: URL[] = [];
   const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
     const url = new URL(rawUrl);
+    if (url.pathname.endsWith('/api/v5/public/funding-rate')) {
+      return { code: '0', data: [{ fundingTime: '0', nextFundingTime: '1000' }] };
+    }
     calls.push(url);
     const after = Number(url.searchParams.get('after') ?? Infinity);
     const data = after === Infinity

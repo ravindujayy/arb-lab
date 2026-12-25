@@ -25,6 +25,7 @@ import {
   computeRealisticMakerCostModel,
   computeScalpCostBreakdown,
   computeSignedFundingFraction,
+  computeTradeFunding,
   createDefaultScalpConfig,
   evaluateScalpBar,
   runScalpBacktest,
@@ -715,8 +716,20 @@ test('9. Symmetric perpetual funding signs for LONG/SHORT and positive/negative 
 
   // Verify SHORT trade in runScalpBacktest receives positive funding and pays negative funding
   const shortCandles = makeShortTriggerCandles(200);
-  const posFundHist: HistoricalFundingRate[] = [{ fundingTime: 0, fundingRate: 0.001, source: 'binance' }];
-  const negFundHist: HistoricalFundingRate[] = [{ fundingTime: 0, fundingRate: -0.001, source: 'binance' }];
+  const baseline = runScalpBacktest({
+    symbol: 'BTCUSDT',
+    interval: '5m',
+    source: 'binance',
+    marketType: 'usd_m_perpetual',
+    candles: shortCandles,
+    config: makeActiveConfig(),
+  });
+  const baselineShortTrade = baseline.trades.find((t) => t.side === 'SHORT');
+  assert.ok(baselineShortTrade, 'Expected a baseline SHORT trade to anchor the funding timestamp');
+  // Put the synthetic settlement strictly inside the trade interval; a rate before entry must not apply.
+  const settlementTime = baselineShortTrade.entryTime + 1;
+  const posFundHist: HistoricalFundingRate[] = [{ fundingTime: settlementTime, fundingRate: 0.001, source: 'binance' }];
+  const negFundHist: HistoricalFundingRate[] = [{ fundingTime: settlementTime, fundingRate: -0.001, source: 'binance' }];
   const runPos = runScalpBacktest({
     symbol: 'BTCUSDT',
     interval: '5m',
@@ -741,6 +754,43 @@ test('9. Symmetric perpetual funding signs for LONG/SHORT and positive/negative 
   assert.ok(shortPosTrade.fundingUsd < 0, `SHORT must receive positive funding, got ${shortPosTrade.fundingUsd}`);
   assert.ok(shortNegTrade.fundingUsd > 0, `SHORT must pay negative funding, got ${shortNegTrade.fundingUsd}`);
   assert.equal(shortPosTrade.fundingSource, 'historical');
+});
+
+// 9b. Historical funding is charged only at actual settlement timestamps crossed.
+test('Historical trade funding counts zero, one, or multiple settlements and discloses fallback', () => {
+  const rates: HistoricalFundingRate[] = [
+    { fundingTime: 8_000, fundingRate: 0.0001, source: 'binance' },
+    { fundingTime: 16_000, fundingRate: 0.0002, source: 'binance' },
+    { fundingTime: 24_000, fundingRate: -0.0003, source: 'binance' },
+  ];
+  const base = {
+    notionalUsd: 1_000,
+    side: 'LONG' as const,
+    fundingHistory: rates,
+    fundingHistoryStatus: 'AVAILABLE' as const,
+    fallbackRate8h: 0.0005,
+    fallbackPeriods: 0.5,
+  };
+  const zero = computeTradeFunding({ ...base, entryTime: 1_000, exitTime: 7_999 });
+  assert.equal(zero.fundingUsd, 0, 'No crossed settlement means no historical funding charge');
+  assert.equal(zero.source, 'historical');
+
+  const one = computeTradeFunding({ ...base, entryTime: 7_000, exitTime: 9_000 });
+  assert.ok(Math.abs(one.fundingUsd - 0.1) < 1e-12, 'One 1 bp settlement on $1,000 is $0.10');
+
+  const multiple = computeTradeFunding({ ...base, entryTime: 7_000, exitTime: 25_000 });
+  assert.ok(Math.abs(multiple.fundingUsd - 0) < 1e-12, '1 bp + 2 bp - 3 bp net to zero');
+  const short = computeTradeFunding({ ...base, side: 'SHORT', entryTime: 7_000, exitTime: 9_000 });
+  assert.ok(Math.abs(short.fundingUsd + 0.1) < 1e-12, 'SHORT receives the positive-rate settlement');
+
+  const fallback = computeTradeFunding({
+    ...base,
+    fundingHistoryStatus: 'PARTIAL',
+    entryTime: 1_000,
+    exitTime: 7_999,
+  });
+  assert.ok(Math.abs(fallback.fundingUsd - 0.25) < 1e-12, 'Partial history uses the explicit prorated fallback');
+  assert.equal(fallback.source, 'estimated_fallback');
 });
 
 // 10. Exact TP net-target accuracy (C7)

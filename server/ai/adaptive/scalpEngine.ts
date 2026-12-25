@@ -118,9 +118,6 @@ export function computeSignedFundingFraction(
 }
 
 /**
- * Shared estimated perpetual funding periods helper (in 8h funding intervals).
- */
-/**
  * Charges historical perpetual funding only at actual settlement timestamps crossed
  * while the position was open. If historical coverage is not complete, explicitly
  * uses the configured prorated estimate instead of treating partial history as zero.
@@ -155,6 +152,9 @@ export function computeTradeFunding(params: {
   };
 }
 
+/**
+ * Shared estimated perpetual funding periods helper (in 8h funding intervals).
+ */
 export function computeEstimatedFundingPeriods(interval: ScalpInterval, maxHoldBars: number): number {
   const intervalHours = INTERVAL_MS[interval] / (60 * 60 * 1000);
   const estHoldHours = Math.max(intervalHours, Math.max(3, Math.round(maxHoldBars * 0.45)) * intervalHours);

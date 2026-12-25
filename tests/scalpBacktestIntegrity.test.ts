@@ -8,6 +8,7 @@ import type { RealisticScalpTradeRecord, ScalpConfig, ScalpInterval } from '../s
 import {
   assertPerpetualMarketData,
   fetchFuturesKlines,
+  fetchFuturesFundingHistory,
   resolveFundingRate8hAtTime,
   type HistoricalFundingRate,
 } from '../server/ai/futuresMarketData.ts';
@@ -173,6 +174,32 @@ function makeActiveConfig(overrides: Partial<ScalpConfig> = {}): ScalpConfig {
 }
 
 // 1. No overlapping historical trade intervals
+
+test('funding history rejects gaps larger than the symbol-specific settlement interval', async () => {
+  const start = Date.UTC(2026, 11, 20, 10, 0, 0);
+  const end = Date.UTC(2026, 11, 20, 12, 0, 0);
+  const oneHour = 60 * 60 * 1000;
+  const result = await fetchFuturesFundingHistory('BTCUSDT', 'binance', {
+    startTimeMs: start,
+    endTimeMs: end,
+    fetchJsonFn: async (url: string) => {
+      if (url.includes('/fapi/v1/fundingInfo')) {
+        return [{ symbol: 'BTCUSDT', fundingIntervalHours: 1 }];
+      }
+      if (url.includes('/fapi/v1/fundingRate')) {
+        return [
+          { fundingTime: start - oneHour, fundingRate: '0.0001' },
+          { fundingTime: start + oneHour, fundingRate: '0.0001' },
+          { fundingTime: end, fundingRate: '0.0001' },
+        ];
+      }
+      throw new Error('fallback exchange intentionally unavailable in this test');
+    },
+  });
+  assert.equal(result.status, 'PARTIAL');
+  assert.match(result.note, /coverage could not be proven/i);
+});
+
 test('1. No overlapping historical trade intervals in both scalp and realistic backtests', () => {
   const candles = makeVolatileScalpCandles(260);
   const realCandles = makeRealisticTestCandles(320);

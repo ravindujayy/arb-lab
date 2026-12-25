@@ -246,92 +246,177 @@ export async function fetchFuturesFundingHistory(
 }> {
   const symbol = normalizeSymbol(rawSymbol);
   const fetchJson = options.fetchJsonFn ?? defaultFetchJsonWithTimeout;
-  const limit = Math.max(10, Math.min(200, Math.floor(options.limit ?? 100)));
+  const pageSize = Math.max(10, Math.min(200, Math.floor(options.limit ?? 100)));
+  const hasWindow = Number.isFinite(options.startTimeMs) && Number.isFinite(options.endTimeMs);
+  const requestedStart = options.startTimeMs;
+  const requestedEnd = options.endTimeMs;
+  if (requestedStart !== undefined && requestedEnd !== undefined && requestedStart > requestedEnd) {
+    return { rates: [], status: 'UNAVAILABLE', note: 'Invalid funding history window: startTimeMs is after endTimeMs.' };
+  }
 
   const order: ExchangeSource[] = preferredSource
     ? [preferredSource, ...(['binance', 'bybit', 'okx'] as ExchangeSource[]).filter((s) => s !== preferredSource)]
     : ['binance', 'bybit', 'okx'];
-
   const errors: string[] = [];
+  let bestPartial: HistoricalFundingRate[] = [];
+
+  // Funding schedules can be shorter than eight hours for some contracts. The
+  // eight-hour guard is only a conservative outer coverage tolerance, not a
+  // fabricated settlement schedule.
+  const coverageToleranceMs = 8 * 60 * 60 * 1000;
+  const queryStart = requestedStart === undefined ? undefined : Math.max(0, requestedStart - coverageToleranceMs);
+  const queryEnd = requestedEnd;
+
   for (const src of order) {
     try {
-      let rates: HistoricalFundingRate[] = [];
-      if (src === 'binance') {
-        const qs = new URLSearchParams({ symbol, limit: String(limit) });
-        if (options.startTimeMs !== undefined) qs.set('startTime', String(Math.floor(options.startTimeMs)));
-        if (options.endTimeMs !== undefined) qs.set('endTime', String(Math.floor(options.endTimeMs)));
-        const data = (await fetchJson(`https://fapi.binance.com/fapi/v1/fundingRate?${qs.toString()}`)) as Array<{
-          fundingTime: number;
-          fundingRate: string;
-        }>;
-        if (Array.isArray(data)) {
-          rates = data
-            .map((r) => ({
-              fundingTime: Number(r.fundingTime),
-              fundingRate: Number(r.fundingRate),
-              source: 'binance' as ExchangeSource,
-            }))
-            .filter((r) => Number.isFinite(r.fundingTime) && Number.isFinite(r.fundingRate));
+      const collected: HistoricalFundingRate[] = [];
+      let reachedStart = false;
+      let reachedEnd = false;
+      let exhausted = false;
+      let cursor: number | undefined;
+      let page = 0;
+      const maxPages = 100;
+
+      while (page < maxPages) {
+        page += 1;
+        let pageRates: HistoricalFundingRate[] = [];
+        let pageLength = 0;
+
+        if (src === 'binance') {
+          const qs = new URLSearchParams({ symbol, limit: String(Math.min(1000, pageSize)) });
+          if (cursor !== undefined) qs.set('startTime', String(cursor));
+          else if (queryStart !== undefined) qs.set('startTime', String(Math.floor(queryStart)));
+          if (queryEnd !== undefined) qs.set('endTime', String(Math.floor(queryEnd)));
+          const data = await fetchJson(`https://fapi.binance.com/fapi/v1/fundingRate?${qs.toString()}`) as Array<{ fundingTime: number; fundingRate: string }>;
+          if (!Array.isArray(data)) throw new Error('invalid Binance funding response');
+          pageLength = data.length;
+          pageRates = data.map((r) => ({
+            fundingTime: Number(r.fundingTime),
+            fundingRate: Number(r.fundingRate),
+            source: 'binance' as ExchangeSource,
+          })).filter((r) => Number.isFinite(r.fundingTime) && Number.isFinite(r.fundingRate));
+          if (pageLength === 0 || pageLength < pageSize) exhausted = true;
+          if (pageRates.length) {
+            const last = Math.max(...pageRates.map((r) => r.fundingTime));
+            if (queryEnd !== undefined && last >= queryEnd) reachedEnd = true;
+            if (requestedStart !== undefined && last >= requestedStart - coverageToleranceMs) {
+              // Continue until the returned window has also crossed its lower boundary.
+            }
+            cursor = last + 1;
+            if (queryEnd !== undefined && last >= queryEnd) exhausted = true;
+          }
+        } else if (src === 'bybit') {
+          const qs = new URLSearchParams({ category: 'linear', symbol, limit: String(Math.min(200, pageSize)) });
+          if (cursor !== undefined) qs.set('endTime', String(cursor));
+          else {
+            if (queryStart !== undefined) qs.set('startTime', String(Math.floor(queryStart)));
+            if (queryEnd !== undefined) qs.set('endTime', String(Math.floor(queryEnd)));
+          }
+          const data = await fetchJson(`https://api.bybit.com/v5/market/funding/history?${qs.toString()}`) as {
+            retCode?: number; retMsg?: string;
+            result?: { list?: Array<{ fundingRateTimestamp: string; fundingRate: string }> };
+          };
+          if (data?.retCode !== undefined && data.retCode !== 0) throw new Error(`Bybit retCode ${data.retCode}: ${data.retMsg ?? 'request failed'}`);
+          const list = data?.result?.list;
+          if (!Array.isArray(list)) throw new Error('invalid Bybit funding response');
+          pageLength = list.length;
+          pageRates = list.map((r) => ({
+            fundingTime: Number(r.fundingRateTimestamp),
+            fundingRate: Number(r.fundingRate),
+            source: 'bybit' as ExchangeSource,
+          })).filter((r) => Number.isFinite(r.fundingTime) && Number.isFinite(r.fundingRate));
+          if (pageLength === 0 || pageLength < pageSize) exhausted = true;
+          if (pageRates.length) {
+            const oldest = Math.min(...pageRates.map((r) => r.fundingTime));
+            const newest = Math.max(...pageRates.map((r) => r.fundingTime));
+            if (queryEnd !== undefined && newest >= queryEnd - coverageToleranceMs) reachedEnd = true;
+            cursor = oldest - 1;
+            if (queryStart !== undefined && oldest <= queryStart) reachedStart = true;
+            if (requestedStart === undefined) reachedStart = exhausted;
+          }
+        } else {
+          const instId = toOkxSwapInstId(symbol);
+          const qs = new URLSearchParams({ instId, limit: String(Math.min(400, pageSize)) });
+          if (cursor !== undefined) qs.set('after', String(cursor));
+          const data = await fetchJson(`https://www.okx.com/api/v5/public/funding-rate-history?${qs.toString()}`) as {
+            code?: string; msg?: string; data?: Array<{ fundingTime: string; fundingRate: string }>;
+          };
+          if (data?.code !== undefined && data.code !== '0') throw new Error(`OKX code ${data.code}: ${data.msg ?? 'request failed'}`);
+          const list = data?.data;
+          if (!Array.isArray(list)) throw new Error('invalid OKX funding response');
+          pageLength = list.length;
+          pageRates = list.map((r) => ({
+            fundingTime: Number(r.fundingTime),
+            fundingRate: Number(r.fundingRate),
+            source: 'okx' as ExchangeSource,
+          })).filter((r) => Number.isFinite(r.fundingTime) && Number.isFinite(r.fundingRate));
+          if (pageLength === 0 || pageLength < pageSize) exhausted = true;
+          if (pageRates.length) {
+            const oldest = Math.min(...pageRates.map((r) => r.fundingTime));
+            const newest = Math.max(...pageRates.map((r) => r.fundingTime));
+            if (queryEnd !== undefined && newest >= queryEnd - coverageToleranceMs) reachedEnd = true;
+            cursor = oldest - 1;
+            if (queryStart !== undefined && oldest <= queryStart) reachedStart = true;
+            if (requestedStart === undefined) reachedStart = exhausted;
+          }
         }
-      } else if (src === 'bybit') {
-        const qs = new URLSearchParams({ category: 'linear', symbol, limit: String(limit) });
-        if (options.startTimeMs !== undefined) qs.set('startTime', String(Math.floor(options.startTimeMs)));
-        if (options.endTimeMs !== undefined) qs.set('endTime', String(Math.floor(options.endTimeMs)));
-        const data = (await fetchJson(
-          `https://api.bybit.com/v5/market/funding/history?${qs.toString()}`
-        )) as { result?: { list?: Array<{ fundingRateTimestamp: string; fundingRate: string }> } };
-        const list = data?.result?.list;
-        if (Array.isArray(list)) {
-          rates = list
-            .map((r) => ({
-              fundingTime: Number(r.fundingRateTimestamp),
-              fundingRate: Number(r.fundingRate),
-              source: 'bybit' as ExchangeSource,
-            }))
-            .filter((r) => Number.isFinite(r.fundingTime) && Number.isFinite(r.fundingRate));
+
+        for (const rate of pageRates) {
+          if (requestedStart !== undefined && rate.fundingTime < queryStart!) continue;
+          if (requestedEnd !== undefined && rate.fundingTime > requestedEnd) continue;
+          collected.push(rate);
         }
-      } else if (src === 'okx') {
-        const instId = toOkxSwapInstId(symbol);
-        const qs = new URLSearchParams({ instId, limit: String(Math.min(limit, 100)) });
-        const data = (await fetchJson(
-          `https://www.okx.com/api/v5/public/funding-rate-history?${qs.toString()}`
-        )) as { data?: Array<{ fundingTime: string; fundingRate: string }> };
-        const list = data?.data;
-        if (Array.isArray(list)) {
-          rates = list
-            .map((r) => ({
-              fundingTime: Number(r.fundingTime),
-              fundingRate: Number(r.fundingRate),
-              source: 'okx' as ExchangeSource,
-            }))
-            .filter((r) => Number.isFinite(r.fundingTime) && Number.isFinite(r.fundingRate));
+
+        if (src === 'binance') {
+          if (pageRates.length) {
+            const oldest = Math.min(...pageRates.map((r) => r.fundingTime));
+            if (queryStart !== undefined && oldest <= queryStart + coverageToleranceMs) reachedStart = true;
+            if (requestedStart === undefined) reachedStart = exhausted;
+          } else if (exhausted) {
+            reachedStart = queryStart === undefined;
+          }
         }
+
+        if (exhausted || (reachedStart && reachedEnd)) break;
+        if (!pageRates.length || cursor === undefined) { exhausted = true; break; }
       }
 
-      if (rates.length > 0) {
-        rates.sort((a, b) => a.fundingTime - b.fundingTime);
-        const coversStart =
-          options.startTimeMs === undefined || rates[0].fundingTime <= options.startTimeMs + 8 * 60 * 60 * 1000;
-        const status: FuturesFundingStatus = coversStart ? 'AVAILABLE' : 'PARTIAL';
+      const unique = [...new Map(collected.map((r) => [r.fundingTime, r])).values()]
+        .sort((a, b) => a.fundingTime - b.fundingTime);
+      const first = unique[0]?.fundingTime;
+      const last = unique[unique.length - 1]?.fundingTime;
+      const startCovered = requestedStart === undefined
+        ? exhausted
+        : first !== undefined && first <= requestedStart + coverageToleranceMs;
+      const endCovered = requestedEnd === undefined
+        ? exhausted
+        : last !== undefined && last >= requestedEnd - coverageToleranceMs;
+      const complete = hasWindow && startCovered && endCovered && (exhausted || (reachedStart && reachedEnd));
+      if (unique.length && complete) {
         return {
-          rates,
-          status,
-          note:
-            status === 'AVAILABLE'
-              ? `Loaded ${rates.length} real historical funding settlements from ${src} USD-M perpetual.`
-              : `Loaded ${rates.length} partial historical funding settlements from ${src} (window start not fully covered).`,
+          rates: unique,
+          status: 'AVAILABLE',
+          note: `Loaded ${unique.length} historical funding settlements from ${src}; pagination and requested-window coverage checks passed.`,
         };
       }
-      errors.push(`${src}: empty funding history`);
+      if (unique.length > bestPartial.length) bestPartial = unique;
+      errors.push(`${src}: ${unique.length} records; complete coverage not established (start=${startCovered}, end=${endCovered}, exhausted=${exhausted})`);
     } catch (err) {
       errors.push(`${src}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
+  if (bestPartial.length) {
+    return {
+      rates: bestPartial,
+      status: 'PARTIAL',
+      note: `Funding history is partial; complete requested-window coverage could not be proven. ${errors.join(' | ')}. Duration-based fallback remains in use.`,
+    };
+  }
   return {
     rates: [],
     status: 'UNAVAILABLE',
-    note: `Historical funding unavailable (${errors.join(' | ')}). Funding settlements outside real history use configured fallback estimate only when explicitly disclosed.`,
+    note: `Historical funding unavailable (${errors.join(' | ')}). Funding uses the configured fallback estimate only when explicitly disclosed.`,
   };
 }
 

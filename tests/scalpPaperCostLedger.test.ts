@@ -5,14 +5,14 @@ import type { ScalpTradeRecord } from '../src/scalpTypes.ts';
 
 const trade = (overrides: Partial<ScalpTradeRecord> = {}): ScalpTradeRecord => ({
   id: 'paper-1', symbol: 'BTCUSDT', interval: '5m', style: 'micro_trend',
-  entryRegime: 'TRENDING', side: 'LONG', executionMode: 'maker_limit',
+  entryRegime: 'STRONG_UPTREND', side: 'LONG', executionMode: 'maker_limit',
   executionModel: 'realistic_maker_limit_sim', marketType: 'usd_m_perpetual',
   entryTime: 1, exitTime: 2, utcDay: '2026-12-25', entryRawPrice: 100,
   exitRawPrice: 101, entryPrice: 100.1, exitPrice: 100.9, quantity: 1,
   notionalUsd: 100, grossPnlUsd: 0.9, entryFeeUsd: 0.01, exitFeeUsd: 0.01,
   feesUsd: 0.02, spreadUsd: 0.1, slippageUsd: 0.1, fundingUsd: 0.01,
   fundingSource: 'estimated_fallback', adverseSelectionUsd: 0.02,
-  entryWasMaker: true, exitWasMaker: false, netPnlUsd: 0.05, returnPct: 0.05,
+  entryWasMaker: true, exitWasMaker: false, netPnlUsd: 0.75, returnPct: 0.75,
   targetNetProfitPct: 0.1, barsHeld: 1, holdMinutes: 5, exitReason: 'STOP_LOSS',
   ...overrides,
 });

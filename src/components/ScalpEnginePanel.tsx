@@ -43,6 +43,7 @@ import {
   triggerScalpTick,
   updateScalpConfigApi,
 } from '../services/adaptiveClient';
+import { ScalpCostAttributionPanel } from './ScalpCostAttributionPanel';
 import {
   fmtRelativeTime,
   fmtUsdSigned,

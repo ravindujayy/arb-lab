@@ -1491,8 +1491,8 @@ test('funding history paginates OKX using its older-than cursor', async () => {
     calls.push(url);
     const after = Number(url.searchParams.get('after') ?? Infinity);
     const data = after === Infinity
-      ? Array.from({ length: 10 }, (_, i) => ({ fundingTime: String(12_000 - i * 1_000), fundingRate: '0.0001' }))
-      : [{ fundingTime: '2000', fundingRate: '0.0001' }, { fundingTime: '1000', fundingRate: '0.0001' }];
+      ? Array.from({ length: 10 }, (_, i) => ({ fundingTime: String(12_000 - i * 1_000), fundingRate: '0.0001', realizedRate: '0.0007' }))
+      : [{ fundingTime: '2000', fundingRate: '0.0001', realizedRate: '0.0007' }, { fundingTime: '1000', fundingRate: '0.0001', realizedRate: '0.0007' }];
     return { code: '0', data };
   };
   const result = await fetchFuturesFundingHistory('BTCUSDT', 'okx', {
@@ -1500,6 +1500,7 @@ test('funding history paginates OKX using its older-than cursor', async () => {
   });
   assert.equal(result.status, 'AVAILABLE');
   assert.equal(result.rates.length, 12);
+  assert.equal(result.rates[0].fundingRate, 0.0007, 'Use OKX realizedRate, not its fundingRate field');
   assert.equal(calls.length, 2);
   assert.equal(Number(calls[1].searchParams.get('after')), 2_999);
 });

@@ -35,7 +35,7 @@ export function ScalpProfitabilityPanel() {
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-[11px]">
           <thead className="text-slate-500 border-b border-slate-700"><tr>
-            {['Group','N','Win rate (95% CI)','Net expectancy (95% CI)','PF','Net P&L','Max DD','Avg costs*','Evidence'].map(x => <th key={x} className="px-2 py-2 text-right first:text-left font-medium">{x}</th>)}
+            {['Group','N','Win rate (95% CI)','Net expectancy (95% CI)','PF','Net P&L','Max DD','Avg fees','Evidence'].map(x => <th key={x} className="px-2 py-2 text-right first:text-left font-medium">{x}</th>)}
           </tr></thead>
           <tbody>{rows.map(row => <tr key={row.key} className="border-b border-slate-800 text-slate-300">
             <td className="px-2 py-2 font-medium text-left">{name === 'style' ? row.style : row.regime}</td>
@@ -45,7 +45,7 @@ export function ScalpProfitabilityPanel() {
             <td className="px-2 py-2 text-right tabular-nums">{row.profitFactor === null ? '∞*' : row.profitFactor.toFixed(2)}</td>
             <td className="px-2 py-2 text-right tabular-nums">{usd(row.netPnlUsd)}</td>
             <td className="px-2 py-2 text-right tabular-nums">{usd(row.maxDrawdownUsd)}</td>
-            <td className="px-2 py-2 text-right tabular-nums">{usd(row.avgFeesUsd + row.avgSpreadUsd + row.avgSlippageUsd + row.avgFundingUsd + row.avgAdverseSelectionUsd)}</td>
+            <td className="px-2 py-2 text-right tabular-nums">{usd(row.avgFeesUsd)}</td>
             <td className="px-2 py-2 text-right">{statusLabel(row.status)}</td>
           </tr>)}
           {rows.length === 0 && <tr><td colSpan={9} className="px-2 py-4 text-center text-slate-500">No closed PAPER trades available.</td></tr>}</tbody>
@@ -71,7 +71,7 @@ export function ScalpProfitabilityPanel() {
       </div>
       {table('By strategy style', report.styles, 'style')}
       {table('By entry market regime', report.regimes, 'regime')}
-      <p className="text-[10px] leading-relaxed text-amber-200/80">{report.note} *Profit factor is undefined when there are no losing trades. Average costs sum recorded fees, spread, slippage, funding and adverse selection; funding may be estimated.</p>
+      <p className="text-[10px] leading-relaxed text-amber-200/80">{report.note} *Profit factor is undefined when there are no losing trades. Average fees are shown separately. Spread, slippage, funding and adverse selection are recorded diagnostics and are not added into this column; some execution impact is already reflected in net P&L. Funding may be estimated.</p>
     </>}
   </section>;
 }

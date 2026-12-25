@@ -17,7 +17,7 @@ import {
   evaluateNetExpectancy,
   runRealisticScalpBacktest,
 } from '../server/ai/adaptive/executionOptimizer.ts';
-import { createDefaultScalpConfig } from '../server/ai/adaptive/scalpEngine.ts';
+import { createDefaultScalpConfig, resolveStopLossFillPrice } from '../server/ai/adaptive/scalpEngine.ts';
 import { ScalpPaperStore } from '../server/ai/adaptive/scalpStore.ts';
 
 function makeBar(
@@ -66,6 +66,13 @@ function makeOrder(overrides: Partial<PendingMakerOrder> = {}): PendingMakerOrde
     ...overrides,
   };
 }
+
+test('stop-market simulation accounts for gaps through the stop price', () => {
+  assert.equal(resolveStopLossFillPrice('LONG', 99, 97), 97, 'long stop gaps down and fills at the worse open');
+  assert.equal(resolveStopLossFillPrice('SHORT', 101, 103), 103, 'short stop gaps up and fills at the worse open');
+  assert.equal(resolveStopLossFillPrice('LONG', 99, 100), 99, 'ordinary long stop touch remains at stop');
+  assert.equal(resolveStopLossFillPrice('SHORT', 101, 100), 101, 'ordinary short stop touch remains at stop');
+});
 
 test('Maker simulator does NOT auto-fill on mere touch and requires trade-through + volume', () => {
   const cfg = createDefaultMakerSimConfig();

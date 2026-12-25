@@ -965,3 +965,32 @@ export interface ScalpCostAttributionReport {
   assumptions: string[];
   scenarios: ScalpCostScenario[];
 }
+
+
+export interface ScalpPaperCostLedgerGroup {
+  executionModel: string;
+  trades: number;
+  notionalUsd: number;
+  grossPnlUsd: number;
+  feesUsd: number;
+  recordedSpreadUsd: number;
+  recordedSlippageUsd: number;
+  estimatedFundingUsd: number;
+  adverseSelectionUsd: number;
+  derivedExitImpactUsd: number;
+  netPnlUsd: number;
+  reconstructedNetPnlUsd: number;
+  reconciledTrades: number;
+  unreconciledTrades: number;
+}
+
+export interface ScalpPaperCostLedgerReport extends ScalpPaperCostLedgerGroup {
+  label: 'simulated_paper_records';
+  fundingNote: string;
+  sourceRecordLimit: number;
+  missingRequiredFields: number;
+  invalidNumericFields: number;
+  missingFundingSource: number;
+  fundingSourceCounts: Record<string, number>;
+  groups: ScalpPaperCostLedgerGroup[];
+}

@@ -887,6 +887,7 @@ export class ScalpPaperStore {
             cfg,
             makerCfg: this.state.makerConfig,
             pastTrades: pastRealistic,
+            asOfTimeMs: closed[lastIdx].closeTime,
             minConfidence: 0.48,
           });
           if (!exp.allowed) {

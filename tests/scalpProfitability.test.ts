@@ -48,3 +48,26 @@ test('profitability report marks estimated funding and excludes malformed record
   assert.equal(report.totalTrades, 1);
   assert.equal(report.styles[0].estimatedFundingTrades, 1);
 });
+
+
+test('block-bootstrap expectancy interval is deterministic and records its method', () => {
+  const rows = Array.from({ length: 60 }, (_, i) =>
+    trade(i + 1, 'micro_trend', 'STRONG_UPTREND', i < 30 ? 1 : -0.2));
+  const first = buildScalpProfitabilityReport(rows).styles[0];
+  const second = buildScalpProfitabilityReport(rows).styles[0];
+  assert.equal(first.expectancyCiMethod, 'circular_moving_block_bootstrap');
+  assert.equal(first.expectancyBootstrapIterations, 1000);
+  assert.equal(first.expectancyBootstrapBlockLength, 4);
+  assert.equal(first.expectancyCi95LowUsd, second.expectancyCi95LowUsd);
+  assert.equal(first.expectancyCi95HighUsd, second.expectancyCi95HighUsd);
+});
+
+test('single-trade groups do not claim a bootstrap confidence interval', () => {
+  const group = buildScalpProfitabilityReport([
+    trade(1, 'micro_trend', 'STRONG_UPTREND', 1),
+  ]).styles[0];
+  assert.equal(group.expectancyCiMethod, 'unavailable');
+  assert.equal(group.expectancyBootstrapIterations, 0);
+  assert.equal(group.expectancyCi95LowUsd, null);
+  assert.equal(group.status, 'insufficient_sample');
+});

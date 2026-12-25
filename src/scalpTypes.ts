@@ -1007,6 +1007,9 @@ export interface ScalpProfitabilityGroup {
   expectancyUsd: number;
   expectancyCi95LowUsd: number | null;
   expectancyCi95HighUsd: number | null;
+  expectancyCiMethod: 'circular_moving_block_bootstrap' | 'unavailable';
+  expectancyBootstrapIterations: number;
+  expectancyBootstrapBlockLength: number;
   profitFactor: number | null;
   netPnlUsd: number;
   maxDrawdownUsd: number;

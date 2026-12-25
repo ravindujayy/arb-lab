@@ -1402,3 +1402,40 @@ test('27. Bayesian history selects the latest 30 closed style trades and exclude
     `Expected 10 wins shrunk by 10 prior observations to 38%, got ${estimate.winProbUsed}`
   );
 });
+
+
+test('realistic maker funding charges only crossed historical settlements', async () => {
+  const { computeRealisticMakerFundingUsd } = await import('../server/ai/adaptive/executionOptimizer.ts');
+  const history: HistoricalFundingRate[] = [
+    { fundingTime: 1_000, fundingRate: 0.0001, source: 'binance' as HistoricalFundingRate['source'] },
+    { fundingTime: 2_000, fundingRate: -0.0002, source: 'binance' as HistoricalFundingRate['source'] },
+    { fundingTime: 3_000, fundingRate: 0.0003, source: 'binance' as HistoricalFundingRate['source'] },
+  ];
+  const base = {
+    fundingHistory: history,
+    fundingHistoryStatus: 'AVAILABLE' as const,
+    entryTime: 1_000,
+    exitTime: 3_000,
+    notionalUsd: 10_000,
+    marketType: 'usd_m_perpetual' as const,
+    fallbackRate8h: 0.0001,
+    costMultiplier: 1,
+  };
+  const long = computeRealisticMakerFundingUsd({ ...base, side: 'LONG' });
+  assert.equal(long.fundingUsd, 1);
+  assert.equal(long.source, 'historical');
+  const short = computeRealisticMakerFundingUsd({ ...base, side: 'SHORT' });
+  assert.equal(short.fundingUsd, -1);
+  const noneCrossed = computeRealisticMakerFundingUsd({
+    ...base, entryTime: 3_000, exitTime: 3_500, side: 'LONG',
+  });
+  assert.equal(noneCrossed.fundingUsd, 0);
+  const fallback = computeRealisticMakerFundingUsd({
+    ...base, fundingHistoryStatus: 'PARTIAL', entryTime: 0, exitTime: 8 * 60 * 60 * 1000, side: 'LONG',
+  });
+  assert.equal(fallback.fundingUsd, 10);
+  assert.equal(fallback.source, 'estimated_fallback');
+  const spot = computeRealisticMakerFundingUsd({ ...base, marketType: 'spot', side: 'LONG' });
+  assert.equal(spot.fundingUsd, 0);
+  assert.equal(spot.source, 'none');
+});

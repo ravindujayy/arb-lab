@@ -25,6 +25,7 @@ import {
   computeRealisticMakerCostModel,
   computeScalpCostBreakdown,
   computeSignedFundingFraction,
+  computeTradeFunding,
   createDefaultScalpConfig,
   evaluateScalpBar,
   runScalpBacktest,

@@ -13,6 +13,7 @@ import type {
   ScalpComparisonReport,
   ScalpCostAttributionReport,
   ScalpPaperCostLedgerReport,
+  ScalpProfitabilityReport,
   ScalpConfig,
   ScalpInterval,
   ScalpMatrixReport,
@@ -300,4 +301,9 @@ export async function fetchScalpCostAttribution(params: {
 
 export async function fetchScalpPaperCostLedger(): Promise<{ report: ScalpPaperCostLedgerReport }> {
   return parseJson(await fetch('/api/adaptive/scalp/cost-ledger'));
+}
+
+
+export async function fetchScalpProfitability(): Promise<{ report: ScalpProfitabilityReport }> {
+  return parseJson(await fetch('/api/adaptive/scalp/profitability'));
 }

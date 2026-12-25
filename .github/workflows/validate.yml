@@ -39,5 +39,8 @@ jobs:
       - name: Scalp PAPER cost ledger tests
         run: bun test tests/scalpPaperCostLedger.test.ts
 
+      - name: Scalp profitability diagnostics tests
+        run: bun test tests/scalpProfitability.test.ts
+
       - name: Build frontend
         run: bun run build

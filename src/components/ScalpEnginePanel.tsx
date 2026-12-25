@@ -45,6 +45,7 @@ import {
 } from '../services/adaptiveClient';
 import { ScalpCostAttributionPanel } from './ScalpCostAttributionPanel';
 import { ScalpPaperCostLedgerPanel } from './ScalpPaperCostLedgerPanel';
+import { ScalpProfitabilityPanel } from './ScalpProfitabilityPanel';
 import {
   fmtRelativeTime,
   fmtUsdSigned,
@@ -344,6 +345,7 @@ export function ScalpEnginePanel() {
 
       <ScalpCostAttributionPanel interval={interval} />
       <ScalpPaperCostLedgerPanel />
+      <ScalpProfitabilityPanel />
 
       {error && (
         <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">{error}</div>

@@ -1,4 +1,14 @@
-export type TabId = 'overview' | 'scanner' | 'shadow' | 'paper' | 'analytics' | 'settings';
+export type TabId =
+  | 'overview'
+  | 'adaptive-ai'
+  | 'ai-trading'
+  | 'arbitrage'
+  | 'strategy-lab'
+  | 'backtesting'
+  | 'paper-trading'
+  | 'portfolio-risk'
+  | 'trade-history'
+  | 'settings';
 
 export interface ArbSettings {
   rpcUrl: string;

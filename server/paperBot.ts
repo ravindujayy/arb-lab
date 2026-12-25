@@ -384,6 +384,7 @@ export class LocalPaperBot {
   constructor(getSecretUrl: () => string | null) {
     this.getSecretUrl = getSecretUrl;
     this.state = this.loadFromDisk();
+    this.lastShadowRunAt = this.state.shadowLastAutoSimAt ?? 0;
   }
 
   public resumeIfNeeded(): void {

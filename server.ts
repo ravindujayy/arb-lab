@@ -4,14 +4,41 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { LocalPaperBot } from './server/paperBot.ts';
 import { runMultiPairScan } from './server/multiPairScanner.ts';
+import { AiTradingStore } from './server/ai/aiStore.ts';
+import { fetchMarketKlines, fetchMarketTicker } from './server/ai/marketData.ts';
+import { buildIndicatorSnapshot } from './server/ai/indicators.ts';
+import { runBacktestOnCandles } from './server/ai/backtester.ts';
+import { runStrategyOptimization } from './server/ai/optimizer.ts';
+import { StrategySearchManager } from './server/ai/searchEngine.ts';
+import { AdaptiveAiStore } from './server/ai/adaptive/adaptiveStore.ts';
+import { ScalpPaperStore } from './server/ai/adaptive/scalpStore.ts';
+import type { ScalpInterval } from './src/scalpTypes.ts';
+import { validateStrategyConfig } from './server/ai/strategyEngine.ts';
+import {
+  askResearchAssistant,
+  generateStrategyFromPrompt,
+  isGeminiConfigured,
+  summarizeOptimizationWithGemini,
+} from './server/ai/geminiService.ts';
+import type { MarketInterval, StrategyStatus } from './src/aiTypes.ts';
+
+import {
+  ALLOWED_RPC_METHODS,
+  ARBITRUM_CHAIN_ID,
+  DEFAULT_PUBLIC_RPC,
+  checkRpcHealth,
+  classifyHttpStatus,
+  inspectSecretConfig,
+  sanitizeCustomRpcUrl,
+  sendJsonRpc,
+  type RpcHealthStatus,
+  type SecretDiagnostics,
+} from './server/rpcConfig.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const ARBITRUM_CHAIN_ID = 42161;
-const DEFAULT_PUBLIC_RPC = 'https://arb1.arbitrum.io/rpc';
-const UPSTREAM_TIMEOUT_MS = 12_000;
 
 // Official Arbitrum One WETH/USDC 0.05% pool & token addresses for read-only diagnostics
 const VERIFY_WETH_ADDRESS = '0x82af49447d8a07e3bd95bd0d56f35241523fbab1';
@@ -22,308 +49,7 @@ const SEL_TOKEN1 = '0xd21220a7';
 const SEL_FEE = '0xddca3f43';
 const SEL_SLOT0 = '0x3850c7bd';
 
-type RpcHealthStatus =
-  | 'healthy'
-  | 'auth_error'
-  | 'rate_limited'
-  | 'network_error'
-  | 'invalid_response'
-  | 'config_error'
-  | 'chain_mismatch';
 
-interface SecretDiagnostics {
-  configured: boolean;
-  validUrl: boolean;
-  protocol: string | null;
-  hostname: string | null;
-  isAlchemyArbMainnet: boolean;
-  isAlchemyWrongNetwork: boolean;
-  hasV2Path: boolean;
-  hasLeadingOrTrailingSpace: boolean;
-  hadSurroundingQuotes: boolean;
-  hasInternalWhitespace: boolean;
-  hasPercentEncoding: boolean;
-  hasNonAsciiChars: boolean;
-  hasQueryOrHash: boolean;
-  looksLikeBareKey: boolean;
-  looksLikePlaceholder: boolean;
-  keyFormatIssue: string | null;
-}
-
-// Strictly read-only JSON-RPC methods allowed through the proxy.
-const ALLOWED_RPC_METHODS = new Set<string>([
-  'eth_chainId',
-  'eth_blockNumber',
-  'eth_call',
-  'eth_gasPrice',
-  'eth_feeHistory',
-  'eth_maxPriorityFeePerGas',
-  'eth_getCode',
-  'eth_getBlockByNumber',
-  'eth_getLogs',
-  'net_version',
-]);
-
-// Allowlisted HTTPS RPC hostnames (exact or suffix) to prevent open SSRF relaying.
-const ALLOWED_EXACT_HOSTS = new Set<string>([
-  'arb1.arbitrum.io',
-  'arbitrum-one-rpc.publicnode.com',
-  'arb-mainnet.g.alchemy.com',
-  'arbitrum-mainnet.infura.io',
-  'arbitrum.llamarpc.com',
-  'rpc.ankr.com',
-  'arb1.lava.build',
-  'arbitrum.drpc.org',
-  'arbitrum-one.public.blastapi.io',
-  'arbitrum.meowrpc.com',
-  '1rpc.io',
-]);
-
-const ALLOWED_SUFFIX_HOSTS = [
-  '.g.alchemy.com',
-  '.infura.io',
-  '.quiknode.pro',
-  '.chainstack.com',
-  '.blastapi.io',
-  '.tenderly.co',
-  '.arbitrum.io',
-  '.publicnode.com',
-  '.drpc.org',
-  '.ankr.com',
-];
-
-function isBlockedHostname(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  if (lower === 'localhost' || lower.endsWith('.localhost') || lower.endsWith('.local')) {
-    return true;
-  }
-  // Block raw IPv4 and IPv6 literals (prevents loopback, RFC1918, and metadata access)
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(lower)) {
-    return true;
-  }
-  if (lower.includes(':') || lower.startsWith('[')) {
-    return true;
-  }
-  return false;
-}
-
-function isAllowedRpcHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase();
-  if (isBlockedHostname(lower)) return false;
-  if (ALLOWED_EXACT_HOSTS.has(lower)) return true;
-  return ALLOWED_SUFFIX_HOSTS.some((suffix) => lower.endsWith(suffix));
-}
-
-function stripOuterQuotes(value: string): { value: string; hadQuotes: boolean } {
-  const trimmed = value.trim();
-  const hadQuotes =
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"));
-  return {
-    value: hadQuotes ? trimmed.slice(1, -1).trim() : trimmed,
-    hadQuotes,
-  };
-}
-
-/**
- * Produces strictly non-secret structural diagnostics for ARBITRUM_RPC_URL.
- * Never returns the API key, full URL, or path segments.
- */
-function inspectSecretConfig(raw: string | undefined): {
-  diagnostics: SecretDiagnostics;
-  sanitizedUrl: string | null;
-  errorMessage: string | null;
-} {
-  if (!raw) {
-    return {
-      diagnostics: {
-        configured: false,
-        validUrl: false,
-        protocol: null,
-        hostname: null,
-        isAlchemyArbMainnet: false,
-        isAlchemyWrongNetwork: false,
-        hasV2Path: false,
-        hasLeadingOrTrailingSpace: false,
-        hadSurroundingQuotes: false,
-        hasInternalWhitespace: false,
-        hasPercentEncoding: false,
-        hasNonAsciiChars: false,
-        hasQueryOrHash: false,
-        looksLikeBareKey: false,
-        looksLikePlaceholder: false,
-        keyFormatIssue: null,
-      },
-      sanitizedUrl: null,
-      errorMessage: null,
-    };
-  }
-
-  const hasLeadingOrTrailingSpace = raw !== raw.trim();
-  const { value: unquoted, hadQuotes } = stripOuterQuotes(raw);
-  const hasInternalWhitespace = /\s/.test(unquoted);
-  const hasPercentEncoding = /%[0-9A-Fa-f]{2}/.test(unquoted);
-  const hasNonAsciiChars = /[^\x21-\x7E]/.test(unquoted);
-  const looksLikeBareKey = /^[A-Za-z0-9_-]{16,80}$/.test(unquoted);
-
-  let parsed: URL | null = null;
-  try {
-    parsed = new URL(unquoted);
-  } catch {
-    parsed = null;
-  }
-
-  if (!parsed) {
-    const issue = looksLikeBareKey
-      ? 'ARBITRUM_RPC_URL looks like a bare API key instead of a full https:// URL.'
-      : 'ARBITRUM_RPC_URL is not a valid URL.';
-    return {
-      diagnostics: {
-        configured: true,
-        validUrl: false,
-        protocol: null,
-        hostname: null,
-        isAlchemyArbMainnet: false,
-        isAlchemyWrongNetwork: false,
-        hasV2Path: false,
-        hasLeadingOrTrailingSpace,
-        hadSurroundingQuotes: hadQuotes,
-        hasInternalWhitespace,
-        hasPercentEncoding,
-        hasNonAsciiChars,
-        hasQueryOrHash: false,
-        looksLikeBareKey,
-        looksLikePlaceholder: /^(my_|your_|demo|replace|changeme|<|\[|\$)/i.test(unquoted),
-        keyFormatIssue: issue,
-      },
-      sanitizedUrl: null,
-      errorMessage: issue,
-    };
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  const isAlchemyArbMainnet = host === 'arb-mainnet.g.alchemy.com';
-  const isAlchemyWrongNetwork = host.endsWith('.g.alchemy.com') && !isAlchemyArbMainnet;
-  const segs = parsed.pathname.split('/').filter(Boolean);
-  const hasV2Path = segs[0] === 'v2';
-  const lastSeg = segs[segs.length - 1] ?? '';
-  const looksLikePlaceholder = /^(my_|your_|demo|replace|changeme|<|\[|\$)/i.test(lastSeg);
-  const hasQueryOrHash = Boolean(parsed.search || parsed.hash);
-
-  let keyFormatIssue: string | null = null;
-  if (parsed.protocol !== 'https:') {
-    keyFormatIssue = `ARBITRUM_RPC_URL uses ${parsed.protocol} instead of https:.`;
-  } else if (parsed.username || parsed.password) {
-    keyFormatIssue = 'ARBITRUM_RPC_URL must not contain embedded username:password credentials.';
-  } else if (hasInternalWhitespace) {
-    keyFormatIssue = 'ARBITRUM_RPC_URL contains internal whitespace or newline characters.';
-  } else if (isAlchemyWrongNetwork) {
-    keyFormatIssue = `ARBITRUM_RPC_URL points to ${host} instead of arb-mainnet.g.alchemy.com.`;
-  } else if (isAlchemyArbMainnet && (!hasV2Path || segs.length < 2)) {
-    keyFormatIssue = 'Alchemy URL must use the /v2/<api-key> path format.';
-  } else if (looksLikePlaceholder) {
-    keyFormatIssue = 'ARBITRUM_RPC_URL appears to use a placeholder API key.';
-  } else if (isAlchemyArbMainnet && lastSeg.includes('=')) {
-    keyFormatIssue = 'Alchemy API key segment contains "=" (possible pasted KEY=VALUE prefix).';
-  } else if (isAlchemyArbMainnet && segs.length > 2) {
-    keyFormatIssue = 'Alchemy URL has extra path segments after /v2/.';
-  } else if (hasPercentEncoding) {
-    keyFormatIssue =
-      'ARBITRUM_RPC_URL contains percent-encoded characters (e.g. %20, %22, or %3D) in the URL/key. Re-save the plain unencoded URL in AI Studio Secrets.';
-  } else if (hasNonAsciiChars) {
-    keyFormatIssue =
-      'ARBITRUM_RPC_URL contains non-ASCII or invisible characters. Re-type or re-paste the plain URL in AI Studio Secrets.';
-  }
-
-  const diagnostics: SecretDiagnostics = {
-    configured: true,
-    validUrl: true,
-    protocol: parsed.protocol,
-    hostname: host,
-    isAlchemyArbMainnet,
-    isAlchemyWrongNetwork,
-    hasV2Path,
-    hasLeadingOrTrailingSpace,
-    hadSurroundingQuotes: hadQuotes,
-    hasInternalWhitespace,
-    hasPercentEncoding,
-    hasNonAsciiChars,
-    hasQueryOrHash,
-    looksLikeBareKey: false,
-    looksLikePlaceholder,
-    keyFormatIssue,
-  };
-
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || hasInternalWhitespace) {
-    return { diagnostics, sanitizedUrl: null, errorMessage: keyFormatIssue };
-  }
-
-  return { diagnostics, sanitizedUrl: parsed.toString(), errorMessage: keyFormatIssue };
-}
-
-/**
- * Redacts any occurrence of the upstream URL, API key, path token, or long alphanumeric secret.
- */
-function redactUpstreamText(rawText: string, upstreamUrl: string): string {
-  let clean = rawText || '';
-  try {
-    const parsed = new URL(upstreamUrl);
-    clean = clean.split(upstreamUrl).join('[REDACTED_URL]');
-    clean = clean.split(parsed.pathname).join('/[REDACTED_PATH]');
-    const segs = parsed.pathname.split('/').filter(Boolean);
-    for (const seg of segs) {
-      if (seg.length >= 6 && seg !== 'rpc' && seg !== 'v2' && seg !== 'v3') {
-        clean = clean.split(seg).join('[REDACTED]');
-      }
-    }
-  } catch {
-    // Fallback conservative redaction
-  }
-  // Redact any remaining long key-like tokens (20+ chars)
-  clean = clean.replace(/[A-Za-z0-9_-]{24,}/g, '[REDACTED]');
-  return clean.replace(/\s+/g, ' ').trim().slice(0, 220);
-}
-
-function extractSafeUpstreamReason(rawText: string, upstreamUrl: string): string | null {
-  if (!rawText) return null;
-  let candidate = '';
-  try {
-    const parsed = JSON.parse(rawText) as { error?: { message?: string } | string; message?: string };
-    if (typeof parsed.error === 'string') candidate = parsed.error;
-    else if (typeof parsed.error?.message === 'string') candidate = parsed.error.message;
-    else if (typeof parsed.message === 'string') candidate = parsed.message;
-  } catch {
-    // Plain text upstream error (e.g., Alchemy "Must be authenticated!")
-    candidate = rawText.replace(/<[^>]*>/g, ' ');
-  }
-  const redacted = redactUpstreamText(candidate, upstreamUrl);
-  return redacted || null;
-}
-
-function sanitizeCustomRpcUrl(raw: string): string | null {
-  const { value: trimmed } = stripOuterQuotes(raw);
-  if (!trimmed) return null;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error('Invalid HTTPS RPC URL format.');
-  }
-
-  if (parsed.protocol !== 'https:') {
-    throw new Error('Only HTTPS RPC URLs are accepted by the server proxy.');
-  }
-  if (parsed.username || parsed.password) {
-    throw new Error('RPC URL must not contain embedded credentials.');
-  }
-  if (!isAllowedRpcHost(parsed.hostname)) {
-    throw new Error(
-      `Host "${parsed.hostname}" is not in the allowed Arbitrum RPC proxy list. Use Alchemy, Infura, QuickNode, PublicNode, or Arbitrum official RPC, or store your private URL in ARBITRUM_RPC_URL.`
-    );
-  }
-  return parsed.toString();
-}
 
 function resolveUpstreamTarget(req: Request): {
   url: string;
@@ -372,27 +98,7 @@ function validateJsonRpcBody(body: unknown): { id: string | number | null; metho
   return { id, method, params };
 }
 
-function formatUpstreamHttpError(status: number, reason: string | null): string {
-  const suffix = reason ? ` Upstream said: "${reason}".` : '';
-  if (status === 401 || status === 403) {
-    return `Authentication rejected by upstream RPC (HTTP ${status}). Verify your API key, Arbitrum Mainnet network toggle, and IP/domain allowlist.${suffix}`;
-  }
-  if (status === 429) {
-    return `Upstream RPC rate limit reached (HTTP 429). Wait a few seconds or configure a dedicated key in ARBITRUM_RPC_URL.${suffix}`;
-  }
-  if (status === 404) {
-    return `Upstream RPC endpoint returned HTTP 404. Double-check the URL path and network slug.${suffix}`;
-  }
-  return `Upstream RPC returned HTTP ${status}.${suffix}`;
-}
 
-function classifyHttpStatus(status: number): RpcHealthStatus {
-  if (status === 401 || status === 403) return 'auth_error';
-  if (status === 429) return 'rate_limited';
-  if (status === 502 || status === 503 || status === 504) return 'network_error';
-  if (status === 404) return 'config_error';
-  return 'invalid_response';
-}
 
 function decodeAddressWord(hex: string): string | null {
   if (typeof hex !== 'string' || !hex.startsWith('0x') || hex.length < 66) return null;
@@ -409,111 +115,7 @@ function decodeUintWord(hex: string, wordIndex = 0): bigint | null {
   }
 }
 
-async function sendJsonRpc(
-  upstreamUrl: string,
-  payload: { jsonrpc: '2.0'; id: string | number | null; method: string; params: unknown[] }
-): Promise<{
-  status: number;
-  healthStatus: RpcHealthStatus | null;
-  upstreamHint: string | null;
-  data: unknown;
-}> {
-  const MAX_RETRIES = 2;
-  let lastError: unknown = null;
 
-  for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-
-    try {
-      const upstream = await fetch(upstreamUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-
-      const text = await upstream.text();
-      if (!upstream.ok) {
-        const isRetryable =
-          upstream.status === 429 ||
-          upstream.status === 502 ||
-          upstream.status === 503 ||
-          upstream.status === 504;
-        if (isRetryable && attempt < MAX_RETRIES) {
-          const delayMs = 300 * Math.pow(2, attempt) + Math.floor(Math.random() * 150);
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
-          continue;
-        }
-        const reason = extractSafeUpstreamReason(text, upstreamUrl);
-        return {
-          status: upstream.status,
-          healthStatus: classifyHttpStatus(upstream.status),
-          upstreamHint: reason,
-          data: {
-            jsonrpc: '2.0',
-            id: payload.id,
-            error: {
-              code: upstream.status === 429 ? -32005 : -32000,
-              message: formatUpstreamHttpError(upstream.status, reason),
-            },
-          },
-        };
-      }
-
-      try {
-        const parsed = JSON.parse(text) as { error?: { message?: string }; result?: unknown };
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          return {
-            status: 502,
-            healthStatus: 'invalid_response',
-            upstreamHint: 'Unexpected non-object JSON payload',
-            data: {
-              jsonrpc: '2.0',
-              id: payload.id,
-              error: {
-                code: -32700,
-                message: 'Upstream RPC returned an invalid JSON-RPC payload.',
-              },
-            },
-          };
-        }
-        if (parsed.error?.message) {
-          parsed.error.message = redactUpstreamText(parsed.error.message, upstreamUrl);
-        }
-        return { status: 200, healthStatus: null, upstreamHint: null, data: parsed };
-      } catch {
-        return {
-          status: 502,
-          healthStatus: 'invalid_response',
-          upstreamHint: extractSafeUpstreamReason(text, upstreamUrl),
-          data: {
-            jsonrpc: '2.0',
-            id: payload.id,
-            error: {
-              code: -32700,
-              message: 'Upstream RPC returned a non-JSON response. Confirm this is an HTTPS JSON-RPC URL.',
-            },
-          },
-        };
-      }
-    } catch (err) {
-      lastError = err;
-      if (attempt < MAX_RETRIES) {
-        const delayMs = 300 * Math.pow(2, attempt) + Math.floor(Math.random() * 150);
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-        continue;
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  throw lastError ?? new Error('Upstream RPC request failed after retries.');
-}
 
 async function startServer() {
   const app = express();
@@ -529,10 +131,20 @@ async function startServer() {
     const secretCheck = inspectSecretConfig(process.env.ARBITRUM_RPC_URL);
     res.json({
       hasServerRpc: secretCheck.diagnostics.configured,
+      activeSource: secretCheck.sanitizedUrl ? 'server-secret' : 'public-default',
+      usingFallback: !secretCheck.sanitizedUrl,
       chainId: ARBITRUM_CHAIN_ID,
       readOnlyProxy: true,
       secretDiagnostics: secretCheck.diagnostics.configured ? secretCheck.diagnostics : null,
     });
+  });
+
+  // Live read-only server-side Arbitrum RPC health check (never exposes URL or API key).
+  app.get('/api/rpc/health', async (_req: Request, res: Response) => {
+    const { statusCode, body } = await checkRpcHealth({
+      rawSecretUrl: process.env.ARBITRUM_RPC_URL,
+    });
+    res.status(statusCode).json(body);
   });
 
   // Verifies eth_chainId (42161), eth_blockNumber, and an on-chain Uniswap V3 pool call server-side.
@@ -767,17 +379,43 @@ async function startServer() {
         return;
       }
 
+      // Fetch latest block timestamp for freshness verification
+      let blockTimestamp: number | null = null;
+      let blockAgeSec: number | null = null;
+      let isStaleBlock = false;
+      try {
+        const blkResp = await sendJsonRpc(target.url, {
+          jsonrpc: '2.0',
+          id: 7,
+          method: 'eth_getBlockByNumber',
+          params: ['latest', false],
+        });
+        const blkBody = blkResp.data as { result?: { timestamp?: string } | null };
+        if (blkBody?.result?.timestamp) {
+          blockTimestamp = Number.parseInt(blkBody.result.timestamp, 16);
+          if (Number.isFinite(blockTimestamp) && blockTimestamp > 0) {
+            blockAgeSec = Math.max(0, Math.round(Date.now() / 1000 - blockTimestamp));
+            isStaleBlock = blockAgeSec > 30;
+          }
+        }
+      } catch {
+        // Non-fatal; blockTimestamp stays null
+      }
+
       res.json({
-        ok: true,
+        ok: !isStaleBlock,
         source: target.source,
-        healthStatus: 'healthy',
+        healthStatus: isStaleBlock ? 'invalid_response' : 'healthy',
         chainId,
         blockNumber,
+        blockTimestamp,
+        blockAgeSec,
+        isStaleBlock,
         poolCheck,
         upstreamHint: null,
         secretDiagnostics: target.secretDiagnostics,
         latencyMs: Date.now() - start,
-        error: null,
+        error: isStaleBlock ? `Latest block is stale (${blockAgeSec}s old).` : null,
       });
     } catch (err) {
       const isTimeout = err instanceof Error && err.name === 'AbortError';
@@ -964,6 +602,759 @@ async function startServer() {
     res.send(paperBot.getExportJson());
   });
 
+  // =========================================================================
+  // ENGINE A — AI Algorithmic Trading, Market Data, Backtester, Optimizer
+  // All market data is fetched live from public exchanges.
+  // All Gemini API calls execute strictly server-side.
+  // PAPER/SHADOW mode only — live order submission is permanently disabled.
+  // =========================================================================
+  const aiStore = new AiTradingStore();
+  const searchManager = new StrategySearchManager();
+  const adaptiveStore = new AdaptiveAiStore();
+  const scalpStore = new ScalpPaperStore({
+    getAdaptiveConfig: () => adaptiveStore.getState().activeConfig,
+  });
+
+  const VALID_INTERVALS = new Set<MarketInterval>(['1m', '3m', '5m', '15m', '1h', '4h', '1d']);
+  const VALID_SCALP_INTERVALS = new Set<ScalpInterval>(['1m', '3m', '5m', '15m']);
+  const parseScalpInterval = (raw: unknown): ScalpInterval =>
+    typeof raw === 'string' && VALID_SCALP_INTERVALS.has(raw as ScalpInterval)
+      ? (raw as ScalpInterval)
+      : '5m';
+  const parseInterval = (raw: unknown): MarketInterval =>
+    typeof raw === 'string' && VALID_INTERVALS.has(raw as MarketInterval)
+      ? (raw as MarketInterval)
+      : '1h';
+
+  app.get('/api/market/klines', async (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.query.symbol || 'BTCUSDT');
+      const interval = parseInterval(req.query.interval);
+      const limit = Number(req.query.limit) || 250;
+      const force = req.query.force === '1' || req.query.force === 'true';
+      const data = await fetchMarketKlines(symbol, interval, limit, force);
+      res.json(data);
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/market/ticker', async (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.query.symbol || 'BTCUSDT');
+      const force = req.query.force === '1' || req.query.force === 'true';
+      const data = await fetchMarketTicker(symbol, force);
+      res.json(data);
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/market/indicators', async (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.query.symbol || 'BTCUSDT');
+      const interval = parseInterval(req.query.interval);
+      const limit = Number(req.query.limit) || 250;
+      const force = req.query.force === '1' || req.query.force === 'true';
+      const klines = await fetchMarketKlines(symbol, interval, limit, force);
+      res.json(buildIndicatorSnapshot(klines));
+    } catch (err) {
+      res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/ai/state', (_req: Request, res: Response) => {
+    res.json(aiStore.getState());
+  });
+
+  app.post('/api/ai/market/symbols', (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.body?.symbol || '');
+      const symbols = aiStore.addSymbol(symbol);
+      res.json({ ok: true, symbols });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/strategies/generate', async (req: Request, res: Response) => {
+    try {
+      const prompt = String(req.body?.prompt || '').trim();
+      if (prompt.length < 10) {
+        res.status(400).json({ error: 'Please describe your strategy in at least 10 characters.' });
+        return;
+      }
+      const symbol = String(req.body?.symbol || 'BTCUSDT').toUpperCase();
+      const timeframe = parseInterval(req.body?.timeframe || '1h');
+      let marketContext = '';
+      try {
+        const klines = await fetchMarketKlines(symbol, timeframe, 220);
+        const snap = buildIndicatorSnapshot(klines);
+        if (snap.latest) {
+          marketContext = `${snap.symbol} ${snap.interval} (${snap.source}): close=${snap.latest.close}, RSI14=${snap.latest.rsi14?.toFixed(1) ?? 'n/a'}, ADX14=${snap.latest.adx14?.toFixed(1) ?? 'n/a'}, ATR14=${snap.latest.atr14?.toFixed(2) ?? 'n/a'}, EMA20=${snap.latest.ema20?.toFixed(2) ?? 'n/a'}, EMA50=${snap.latest.ema50?.toFixed(2) ?? 'n/a'}, SuperTrendDir=${snap.latest.supertrendDir ?? 'n/a'}, Regime=${snap.regime}`;
+        }
+      } catch {
+        // Proceed without context if live market call briefly fails
+      }
+      const generated = await generateStrategyFromPrompt(prompt, {
+        symbol,
+        timeframe,
+        marketContext: marketContext || undefined,
+      });
+      res.json({ ok: true, ...generated, originalPrompt: prompt });
+    } catch (err) {
+      res.status(isGeminiConfigured() ? 502 : 503).json({
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  app.post('/api/ai/strategies', (req: Request, res: Response) => {
+    try {
+      const { config, explanation, source, originalPrompt, parentStrategyId } = req.body ?? {};
+      const record = aiStore.createStrategy({
+        config,
+        explanation: explanation ?? {
+          entryRationale: 'Rule-based entry logic.',
+          exitRationale: 'Rule-based and risk-managed exit logic.',
+          marketRegime: 'Requires empirical backtesting.',
+          majorRisks: ['Slippage, fees, and regime shifts can erode returns.'],
+          weaknesses: ['Unvalidated until tested across out-of-sample data.'],
+        },
+        source:
+          source === 'ai-generated' ||
+          source === 'optimized' ||
+          source === 'template' ||
+          source === 'manual'
+            ? source
+            : 'manual',
+        originalPrompt: typeof originalPrompt === 'string' ? originalPrompt : undefined,
+        parentStrategyId: typeof parentStrategyId === 'string' ? parentStrategyId : undefined,
+      });
+      res.status(201).json({ ok: true, strategy: record, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.put('/api/ai/strategies/:id', (req: Request, res: Response) => {
+    try {
+      const strategy = aiStore.updateStrategy(
+        req.params.id,
+        req.body?.config,
+        typeof req.body?.note === 'string' ? req.body.note : undefined
+      );
+      res.json({ ok: true, strategy, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/strategies/:id/status', (req: Request, res: Response) => {
+    try {
+      const status = String(req.body?.status || '') as StrategyStatus;
+      const strategy = aiStore.updateStrategyStatus(req.params.id, status);
+      res.json({ ok: true, strategy, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.delete('/api/ai/strategies/:id', (req: Request, res: Response) => {
+    try {
+      aiStore.deleteStrategy(req.params.id);
+      res.json({ ok: true, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/backtest', async (req: Request, res: Response) => {
+    try {
+      const body = req.body ?? {};
+      const stateNow = aiStore.getState();
+      const strategyRec = body.strategyId
+        ? stateNow.strategies.find((s) => s.id === body.strategyId)
+        : undefined;
+      const config = validateStrategyConfig(body.config ?? strategyRec?.config);
+      const limit = Math.max(80, Math.min(1000, Number(body.limit) || 400));
+      const startingBalanceUsd = Math.max(
+        100,
+        Math.min(10_000_000, Number(body.startingBalanceUsd) || stateNow.risk.aiStartingCapitalUsd)
+      );
+
+      const klines = await fetchMarketKlines(config.symbol, config.timeframe, limit);
+      let htfCandles = null;
+      if (config.trendFilter?.enabled) {
+        try {
+          const htf = await fetchMarketKlines(config.symbol, config.trendFilter.timeframe, 200);
+          htfCandles = htf.candles;
+        } catch {
+          htfCandles = null;
+        }
+      }
+
+      const result = runBacktestOnCandles({
+        strategyId: strategyRec?.id,
+        strategyName: strategyRec?.config.name ?? config.name,
+        config,
+        candles: klines.candles,
+        htfCandles,
+        source: klines.source,
+        validation: klines.validation,
+        startingBalanceUsd,
+        useMakerFees: Boolean(body.useMakerFees),
+        includeFunding:
+          body.includeFunding !== undefined ? Boolean(body.includeFunding) : config.marketType === 'perp',
+      });
+      aiStore.recordBacktest(result);
+      res.json({ ok: true, result, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/ai/backtests', (_req: Request, res: Response) => {
+    res.json({ backtests: aiStore.getState().backtests });
+  });
+
+  app.post('/api/ai/optimize', async (req: Request, res: Response) => {
+    try {
+      const body = req.body ?? {};
+      const stateNow = aiStore.getState();
+      const strategyRec = body.strategyId
+        ? stateNow.strategies.find((s) => s.id === body.strategyId)
+        : undefined;
+      const config = validateStrategyConfig(body.config ?? strategyRec?.config);
+      const limit = Math.max(150, Math.min(1000, Number(body.limit) || 500));
+      const startingBalanceUsd = Math.max(
+        100,
+        Math.min(10_000_000, Number(body.startingBalanceUsd) || stateNow.risk.aiStartingCapitalUsd)
+      );
+
+      const klines = await fetchMarketKlines(config.symbol, config.timeframe, limit);
+      let htfCandles = null;
+      if (config.trendFilter?.enabled) {
+        try {
+          const htf = await fetchMarketKlines(config.symbol, config.trendFilter.timeframe, 200);
+          htfCandles = htf.candles;
+        } catch {
+          htfCandles = null;
+        }
+      }
+      const report = runStrategyOptimization({
+        strategyId: strategyRec?.id,
+        strategyName: strategyRec?.config.name ?? config.name,
+        config,
+        candles: klines.candles,
+        htfCandles,
+        source: klines.source,
+        validation: klines.validation,
+        startingBalanceUsd,
+      });
+
+      if (body.withAiSummary !== false && isGeminiConfigured()) {
+        try {
+          report.aiAnalysis = await summarizeOptimizationWithGemini(report);
+        } catch {
+          // Keep numeric report intact even if AI summary call fails
+        }
+      }
+
+      aiStore.recordOptimization(report);
+      res.json({ ok: true, report, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/ai/optimizations', (_req: Request, res: Response) => {
+    res.json({ optimizations: aiStore.getState().optimizations });
+  });
+
+  // Resumable Background Strategy Discovery Jobs (Section 14)
+  app.get('/api/ai/search/jobs', (_req: Request, res: Response) => {
+    res.json({ jobs: searchManager.listJobs() });
+  });
+
+  app.get('/api/ai/search/jobs/:id', (req: Request, res: Response) => {
+    const job = searchManager.getJob(req.params.id);
+    if (!job) {
+      res.status(404).json({ error: 'Search job not found.' });
+      return;
+    }
+    res.json({ job });
+  });
+
+  app.post('/api/ai/search/jobs', (req: Request, res: Response) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const job = searchManager.createJob({
+        symbol: typeof body.symbol === 'string' ? body.symbol : 'BTCUSDT',
+        interval: typeof body.interval === 'string' ? (body.interval as MarketInterval) : '4h',
+        limit: Number(body.limit) || 600,
+        startingBalanceUsd: Number(body.startingBalanceUsd) || aiStore.getState().risk.aiStartingCapitalUsd,
+        families: Array.isArray(body.families) ? (body.families as never[]) : undefined,
+        maxCombinations: Number(body.maxCombinations) || 42,
+        concurrency: Number(body.concurrency) || 1,
+        includeShort: body.includeShort !== false,
+      });
+      res.status(202).json({ ok: true, job, jobs: searchManager.listJobs() });
+    } catch (err) {
+      res.status(409).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/search/jobs/:id/pause', (req: Request, res: Response) => {
+    try {
+      const job = searchManager.pauseJob(req.params.id);
+      res.json({ ok: true, job, jobs: searchManager.listJobs() });
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/search/jobs/:id/resume', (req: Request, res: Response) => {
+    try {
+      const job = searchManager.resumeJob(req.params.id);
+      res.json({ ok: true, job, jobs: searchManager.listJobs() });
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/search/jobs/:id/cancel', (req: Request, res: Response) => {
+    try {
+      const job = searchManager.cancelJob(req.params.id);
+      res.json({ ok: true, job, jobs: searchManager.listJobs() });
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // =========================================================================
+  // ARB LAB ADAPTIVE AI ENSEMBLE (PAPER ONLY — LIVE PERMANENTLY LOCKED)
+  // =========================================================================
+  app.get('/api/adaptive/state', (_req: Request, res: Response) => {
+    res.json(adaptiveStore.getState());
+  });
+
+  app.post('/api/adaptive/tick', async (_req: Request, res: Response) => {
+    try {
+      const result = await adaptiveStore.runTick();
+      res.json({ ok: true, ...result, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/engine', (req: Request, res: Response) => {
+    const enabled = Boolean(req.body?.enabled);
+    res.json({ ok: true, state: adaptiveStore.setAutoEnabled(enabled) });
+  });
+
+  app.post('/api/adaptive/pause', (req: Request, res: Response) => {
+    const paused = Boolean(req.body?.paused);
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : undefined;
+    res.json({ ok: true, state: adaptiveStore.setEmergencyPause(paused, reason) });
+  });
+
+  app.post('/api/adaptive/interval', (req: Request, res: Response) => {
+    try {
+      const interval = parseInterval(req.body?.interval || '4h');
+      res.json({ ok: true, state: adaptiveStore.setPrimaryInterval(interval) });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/positions/:id/close', async (req: Request, res: Response) => {
+    try {
+      const trade = await adaptiveStore.closePosition(req.params.id, 'MANUAL');
+      res.json({ ok: true, trade, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/rollback', (req: Request, res: Response) => {
+    try {
+      const version = Number(req.body?.version);
+      res.json({ ok: true, state: adaptiveStore.rollbackToVersion(version) });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/apply-config', (req: Request, res: Response) => {
+    try {
+      const cfg = req.body?.config;
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason : 'Manual candidate promotion';
+      if (!cfg || typeof cfg !== 'object') {
+        res.status(400).json({ error: 'Config object is required.' });
+        return;
+      }
+      res.json({ ok: true, state: adaptiveStore.applyConfig(cfg, reason) });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/backtest', async (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.body?.symbol || 'BTCUSDT');
+      const interval = parseInterval(req.body?.interval || '4h');
+      const limit = Math.max(120, Math.min(1000, Number(req.body?.limit) || 650));
+      const result = await adaptiveStore.runBacktest(symbol, interval, limit);
+      res.json({ ok: true, result, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/validate', async (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.body?.symbol || 'BTCUSDT');
+      const interval = parseInterval(req.body?.interval || '4h');
+      const limit = Math.max(180, Math.min(1000, Number(req.body?.limit) || 750));
+      const report = await adaptiveStore.runValidation(symbol, interval, limit);
+      res.json({ ok: true, report, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/multi-asset', async (req: Request, res: Response) => {
+    try {
+      const symbols = Array.isArray(req.body?.symbols) && req.body.symbols.length > 0
+        ? req.body.symbols.map((s: unknown) => String(s))
+        : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'];
+      const intervals = Array.isArray(req.body?.intervals) && req.body.intervals.length > 0
+        ? req.body.intervals.map((i: unknown) => parseInterval(String(i)))
+        : (['1h', '4h', '1d'] as MarketInterval[]);
+      const limit = Math.max(180, Math.min(999, Number(req.body?.limit) || 650));
+      const report = await adaptiveStore.runMultiAsset(symbols, intervals, limit);
+      res.json({ ok: true, report, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/adaptive/discovery', (_req: Request, res: Response) => {
+    res.json({ jobs: adaptiveStore.discovery.listJobs() });
+  });
+
+  app.post('/api/adaptive/discovery', (req: Request, res: Response) => {
+    try {
+      const job = adaptiveStore.discovery.createJob({
+        symbol: String(req.body?.symbol || 'BTCUSDT'),
+        interval: parseInterval(req.body?.interval || '4h'),
+        limit: Number(req.body?.limit) || 650,
+        maxCombinations: Number(req.body?.maxCombinations) || 16,
+        baseConfig: adaptiveStore.getState().activeConfig,
+      });
+      res.status(202).json({ ok: true, job, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(409).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/discovery/:id/pause', (req: Request, res: Response) => {
+    try {
+      const job = adaptiveStore.discovery.pauseJob(req.params.id);
+      res.json({ ok: true, job, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/discovery/:id/resume', (req: Request, res: Response) => {
+    try {
+      const job = adaptiveStore.discovery.resumeJob(req.params.id, adaptiveStore.getState().activeConfig);
+      res.json({ ok: true, job, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/discovery/:id/cancel', (req: Request, res: Response) => {
+    try {
+      const job = adaptiveStore.discovery.cancelJob(req.params.id);
+      res.json({ ok: true, job, state: adaptiveStore.getState() });
+    } catch (err) {
+      res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // =========================================================================
+  // FREQUENT / SCALPING NET-PROFIT ENGINE (PAPER ONLY — LIVE LOCKED)
+  // =========================================================================
+  app.get('/api/adaptive/scalp/state', (_req: Request, res: Response) => {
+    res.json(scalpStore.getState());
+  });
+
+  app.post('/api/adaptive/scalp/tick', async (_req: Request, res: Response) => {
+    try {
+      const result = await scalpStore.runTick();
+      res.json({ ok: true, ...result, state: scalpStore.getState() });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/scalp/engine', (req: Request, res: Response) => {
+    res.json({ ok: true, state: scalpStore.setAutoEnabled(Boolean(req.body?.enabled)) });
+  });
+
+  app.post('/api/adaptive/scalp/config', (req: Request, res: Response) => {
+    try {
+      const patch = req.body?.config && typeof req.body.config === 'object' ? req.body.config : req.body ?? {};
+      if (req.body?.interval) {
+        scalpStore.setIntervalValue(parseScalpInterval(req.body.interval));
+      }
+      res.json({ ok: true, state: scalpStore.updateConfig(patch) });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/scalp/positions/:id/close', async (req: Request, res: Response) => {
+    try {
+      const trade = await scalpStore.closePosition(req.params.id, 'MANUAL');
+      res.json({ ok: true, trade, state: scalpStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/scalp/backtest', async (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.body?.symbol || 'BTCUSDT');
+      const interval = parseScalpInterval(req.body?.interval || '5m');
+      const limit = Number(req.body?.limit) || 900;
+      const report = await scalpStore.runComparisonBacktest(
+        symbol,
+        interval,
+        limit,
+        req.body?.config && typeof req.body.config === 'object' ? req.body.config : undefined
+      );
+      res.json({ ok: true, report, state: scalpStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/scalp/optimize', async (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.body?.symbol || 'BTCUSDT');
+      const interval = parseScalpInterval(req.body?.interval || '5m');
+      const limit = Number(req.body?.limit) || 900;
+      const report = await scalpStore.runOptimization(symbol, interval, limit);
+      res.json({ ok: true, report, state: scalpStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/scalp/matrix', async (req: Request, res: Response) => {
+    try {
+      const symbols = Array.isArray(req.body?.symbols) && req.body.symbols.length > 0
+        ? req.body.symbols.map((s: unknown) => String(s))
+        : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'];
+      const intervals = Array.isArray(req.body?.intervals) && req.body.intervals.length > 0
+        ? req.body.intervals.map((i: unknown) => parseScalpInterval(i))
+        : (['1m', '3m', '5m', '15m'] as ScalpInterval[]);
+      const limit = Number(req.body?.limit) || 800;
+      const report = await scalpStore.runMatrix(symbols, intervals, limit);
+      res.json({ ok: true, report, state: scalpStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/scalp/optimize-execution', async (req: Request, res: Response) => {
+    try {
+      const symbol = String(req.body?.symbol || 'BTCUSDT');
+      const interval = parseScalpInterval(req.body?.interval || '5m');
+      const limit = Math.max(280, Math.min(1000, Number(req.body?.limit) || 1000));
+      const report = await scalpStore.runExecutionOptimization(symbol, interval, limit);
+      res.json({ ok: true, report, state: scalpStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/adaptive/scalp/matrix-execution', async (req: Request, res: Response) => {
+    try {
+      const symbols = Array.isArray(req.body?.symbols) && req.body.symbols.length > 0
+        ? req.body.symbols.map((s: unknown) => String(s))
+        : ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'];
+      const intervals = Array.isArray(req.body?.intervals) && req.body.intervals.length > 0
+        ? req.body.intervals.map((i: unknown) => parseScalpInterval(i))
+        : (['1m', '3m', '5m', '15m'] as ScalpInterval[]);
+      const limit = Math.max(280, Math.min(1000, Number(req.body?.limit) || 900));
+      const report = await scalpStore.runExecutionMatrixReport(symbols, intervals, limit);
+      res.json({ ok: true, report, state: scalpStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/paper/order', async (req: Request, res: Response) => {
+    try {
+      const body = req.body ?? {};
+      const side = body.side === 'SHORT' ? 'SHORT' : 'LONG';
+      const notionalUsd = Number(body.notionalUsd) || 250;
+      const pos = await aiStore.openPaperPosition({
+        strategyId: typeof body.strategyId === 'string' ? body.strategyId : 'manual_ai',
+        strategyName: typeof body.strategyName === 'string' ? body.strategyName : 'Manual AI Paper Order',
+        symbol: String(body.symbol || 'BTCUSDT'),
+        interval: parseInterval(body.interval || '1h'),
+        side,
+        marketType: body.marketType === 'spot' ? 'spot' : 'perp',
+        notionalUsd,
+        stopLossPct: body.stopLossPct !== undefined ? Number(body.stopLossPct) : 2,
+        takeProfitPct: body.takeProfitPct !== undefined ? Number(body.takeProfitPct) : 4,
+        source: 'manual',
+      });
+      res.status(201).json({ ok: true, position: pos, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/paper/close/:id', async (req: Request, res: Response) => {
+    try {
+      const trade = await aiStore.closePaperPosition(req.params.id, 'MANUAL');
+      res.json({ ok: true, trade, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/paper/tick', async (_req: Request, res: Response) => {
+    try {
+      const result = await aiStore.runEngineTick();
+      res.json({ ok: true, ...result, state: aiStore.getState() });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/paper/engine', (req: Request, res: Response) => {
+    const enabled = Boolean(req.body?.enabled);
+    const engine = aiStore.setAutoEnabled(enabled);
+    res.json({ ok: true, engine, state: aiStore.getState() });
+  });
+
+  app.post('/api/ai/risk', (req: Request, res: Response) => {
+    try {
+      const risk = aiStore.updateRiskConfig(req.body ?? {});
+      res.json({ ok: true, risk, state: aiStore.getState() });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/ai/assistant', async (req: Request, res: Response) => {
+    try {
+      const question = String(req.body?.question || '').trim();
+      if (!question) {
+        res.status(400).json({ error: 'Question cannot be empty.' });
+        return;
+      }
+      const focusSymbol = String(req.body?.symbol || 'BTCUSDT');
+      const focusInterval = parseInterval(req.body?.interval || '1h');
+      const aiState = aiStore.getState();
+      const botState = paperBot.getPublicState();
+
+      let marketSnapshot: Record<string, unknown> | null = null;
+      try {
+        const klines = await fetchMarketKlines(focusSymbol, focusInterval, 220);
+        const ind = buildIndicatorSnapshot(klines);
+        marketSnapshot = {
+          symbol: ind.symbol,
+          interval: ind.interval,
+          source: ind.source,
+          regime: ind.regime,
+          summary: ind.summary,
+          latest: ind.latest,
+          warnings: ind.validation.warnings,
+        };
+      } catch {
+        marketSnapshot = null;
+      }
+
+      const appSnapshot: Record<string, unknown> = {
+        mode: 'PAPER/SHADOW ONLY (LIVE LOCKED)',
+        timestamp: new Date().toISOString(),
+        marketSnapshot,
+        aiPortfolio: aiState.summary,
+        aiRiskLimits: aiState.risk,
+        aiEngineRuntime: aiState.engine,
+        aiOpenPositions: aiState.positions.slice(0, 10),
+        aiRecentTrades: aiState.trades.slice(0, 10),
+        strategies: aiState.strategies.map((s) => ({
+          id: s.id,
+          name: s.config.name,
+          status: s.status,
+          symbol: s.config.symbol,
+          timeframe: s.config.timeframe,
+          direction: s.config.direction,
+          lastBacktest: s.lastBacktestSummary ?? null,
+        })),
+        recentBacktests: aiState.backtests.slice(0, 5).map((b) => ({
+          id: b.id,
+          strategyName: b.strategyName,
+          symbol: b.symbol,
+          interval: b.interval,
+          metrics: b.metrics,
+        })),
+        arbitrageStatus: {
+          chainId: 42161,
+          botRunning: botState.botRunning,
+          scannerState: botState.scannerState,
+          rpcSource: botState.activeRpcSource,
+          lastBlock: botState.lastBlock,
+          refEthPriceUsdc: botState.refEthPriceUsdc,
+          validScanCount: botState.validScanCount,
+          opportunityCount: botState.opportunityCount,
+          paperTradesCount: Array.isArray(botState.paperTrades) ? botState.paperTrades.length : 0,
+          latestRoutesSample: Array.isArray(botState.latestRows)
+            ? botState.latestRows.slice(0, 5).map((r) => ({
+                direction: r.directionLabel,
+                sizeWeth: r.sizeWeth,
+                netUsdc: r.netUsdc,
+                status: r.status,
+                reason: r.reason,
+              }))
+            : [],
+          shadowSchedulerState: botState.shadowMeta?.schedulerState,
+          shadowCycles: botState.shadowMeta?.schedulerCycles,
+          shadowSimulationsCount: Array.isArray(botState.shadowSimulations)
+            ? botState.shadowSimulations.length
+            : 0,
+          shadowLastSkipReason: botState.shadowMeta?.lastAutoSkipReason ?? null,
+        },
+      };
+
+      const { answer, groundingNotes } = await askResearchAssistant(question, appSnapshot);
+      const message = {
+        id: `msg_${Date.now()}`,
+        role: 'assistant' as const,
+        content: answer,
+        createdAt: new Date().toISOString(),
+        groundingNotes,
+      };
+      aiStore.appendAssistantMessages(question, message);
+      res.json({ ok: true, message, state: aiStore.getState() });
+    } catch (err) {
+      res.status(isGeminiConfigured() ? 502 : 503).json({
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
   // Mount Vite middleware in dev, static dist in production
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
@@ -984,10 +1375,17 @@ async function startServer() {
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`Arb Lab server running on http://0.0.0.0:${PORT}`);
     paperBot.resumeIfNeeded();
+    aiStore.startScheduler();
+    adaptiveStore.startScheduler();
+    scalpStore.startScheduler();
+    searchManager.recoverOnStartup();
   });
 
   const handleShutdown = () => {
     paperBot.shutdown();
+    aiStore.stopScheduler();
+    adaptiveStore.stopScheduler();
+    scalpStore.stopScheduler();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   };

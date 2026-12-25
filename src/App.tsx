@@ -1,23 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ethers } from 'ethers';
 import {
-  BarChart3,
+  Activity,
+  Bot,
+  Brain,
   FlaskConical,
+  History,
   LayoutDashboard,
   Lock,
   Menu,
   Radar,
   Settings,
+  ShieldCheck,
+  Sparkles,
   Wallet,
   X,
 } from 'lucide-react';
+import type { AiPlatformState, MarketInterval } from './aiTypes';
+import { addMarketSymbol, fetchAiState } from './services/aiClient';
+import { AdaptiveAiTab } from './components/AdaptiveAiTab';
+import { AiTradingTab } from './components/AiTradingTab';
 import { AnalyticsTab } from './components/AnalyticsTab';
+import { ArbitrageTab } from './components/ArbitrageTab';
+import { BacktestingTab } from './components/BacktestingTab';
 import { GlobalBanner } from './components/GlobalBanner';
-import { OverviewTab } from './components/OverviewTab';
 import { PaperStats, PaperTab } from './components/PaperTab';
+import { PortfolioRiskTab } from './components/PortfolioRiskTab';
 import { ScannerTab } from './components/ScannerTab';
 import { SettingsTab } from './components/SettingsTab';
 import { ShadowTab } from './components/ShadowTab';
+import { StrategyLabTab } from './components/StrategyLabTab';
+import { TradeHistoryTab } from './components/TradeHistoryTab';
+import { UnifiedOverviewTab } from './components/UnifiedOverviewTab';
+import { UnifiedPaperTab } from './components/UnifiedPaperTab';
 import {
   DEFAULT_HARD_LIMITS,
   DEFAULT_SETTINGS,
@@ -183,16 +198,48 @@ function savePaperState(state: PersistedPaperState): void {
 
 const TABS: { id: TabId; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'scanner', label: 'Live Scanner', icon: Radar },
-  { id: 'shadow', label: 'Shadow Execution', icon: FlaskConical },
-  { id: 'paper', label: 'Paper Trading', icon: Wallet },
-  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'adaptive-ai', label: 'Adaptive AI', icon: Brain },
+  { id: 'ai-trading', label: 'AI Trading', icon: Bot },
+  { id: 'arbitrage', label: 'Arbitrage', icon: Radar },
+  { id: 'strategy-lab', label: 'Strategy Lab', icon: Sparkles },
+  { id: 'backtesting', label: 'Backtesting', icon: Activity },
+  { id: 'paper-trading', label: 'Paper Trading', icon: Wallet },
+  { id: 'portfolio-risk', label: 'Portfolio & Risk', icon: ShieldCheck },
+  { id: 'trade-history', label: 'Trade History', icon: History },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Engine A (AI Algorithmic Trading) state
+  const [aiState, setAiState] = useState<AiPlatformState | null>(null);
+  const [focusSymbol, setFocusSymbol] = useState('BTCUSDT');
+  const [focusInterval, setFocusInterval] = useState<MarketInterval>('1h');
+  const [backtestStrategyId, setBacktestStrategyId] = useState<string | undefined>(undefined);
+  const [newSymbolInput, setNewSymbolInput] = useState('');
+  const [symbolMsg, setSymbolMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const syncAi = async () => {
+      try {
+        const s = await fetchAiState();
+        if (active) setAiState(s);
+      } catch {
+        // Leave UI responsive if AI state is temporarily unavailable
+      }
+    };
+    void syncAi();
+    const timer = window.setInterval(() => {
+      void syncAi();
+    }, 10_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   // Load persisted paper-trading history once (RPC settings are never persisted)
   const initialPaperRef = useRef<PersistedPaperState | null>(null);
@@ -1597,10 +1644,10 @@ export default function App() {
             </span>
           </button>
 
-          {/* Desktop 6-tab navigation */}
+          {/* Desktop 9-tab navigation */}
           <nav
             aria-label="Primary navigation"
-            className="hidden lg:flex items-center gap-1"
+            className="hidden xl:flex items-center gap-0.5 overflow-x-auto"
           >
             {TABS.map((tab) => {
               const active = activeTab === tab.id;
@@ -1611,7 +1658,7 @@ export default function App() {
                   type="button"
                   onClick={() => handleSelectTab(tab.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     active
                       ? 'bg-[#182540] text-[#afddff]'
                       : 'text-slate-400 hover:text-slate-100 hover:bg-[#141f35]/60'
@@ -1638,7 +1685,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen((o) => !o)}
-              className="lg:hidden p-2 rounded-lg text-slate-300 hover:text-slate-100 hover:bg-[#141f35] transition-colors"
+              className="xl:hidden p-2 rounded-lg text-slate-300 hover:text-slate-100 hover:bg-[#141f35] transition-colors"
               aria-label="Toggle navigation menu"
               aria-expanded={mobileMenuOpen}
             >
@@ -1647,11 +1694,11 @@ export default function App() {
           </div>
         </div>
 
-        {/* Mobile navigation drawer */}
+        {/* Mobile / tablet navigation drawer */}
         {mobileMenuOpen && (
           <nav
             aria-label="Mobile navigation"
-            className="lg:hidden border-t border-slate-800/80 bg-[#0c1323] px-4 py-3 grid grid-cols-2 gap-1.5"
+            className="xl:hidden border-t border-slate-800/80 bg-[#0c1323] px-4 py-3 grid grid-cols-2 sm:grid-cols-3 gap-1.5"
           >
             {TABS.map((tab) => {
               const active = activeTab === tab.id;
@@ -1680,9 +1727,9 @@ export default function App() {
       {/* Active section content */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {activeTab === 'overview' && (
-          <OverviewTab
-            connectionMode={connectionMode}
-            scannerState={
+          <UnifiedOverviewTab
+            aiState={aiState}
+            arbScannerState={
               botMeta.botRunning
                 ? serverScannerState
                 : lastError
@@ -1691,162 +1738,280 @@ export default function App() {
                     ? 'connected'
                     : 'disconnected'
             }
-            isRunning={isRunning && !killSwitchTriggered}
-            lastError={lastError}
-            lastBlock={lastBlock}
-            lastSuccessAt={lastSuccessAt}
-            refEthPriceUsdc={refEthPriceUsdc}
-            latestRows={latestRows}
-            discoveredPools={discoveredPools}
+            arbLastBlock={lastBlock}
+            arbLastSuccessAt={lastSuccessAt}
+            arbRefEthPrice={refEthPriceUsdc}
+            arbRows={latestRows}
+            arbTrades={paperTrades}
+            arbBalanceWeth={paperStats.currentBalanceWeth}
+            arbNetWeth={paperStats.realisedTotalWeth}
             shadowConfig={shadowConfig}
             shadowMeta={shadowMeta}
-            shadowSimulations={shadowSimulations}
-            paperStats={paperStats}
             onNavigate={handleSelectTab}
           />
         )}
 
-        {activeTab === 'scanner' && (
-          <ScannerTab
-            settings={settings}
-            connectionMode={connectionMode}
-            isRunning={isRunning && !killSwitchTriggered}
-            isScanning={isScanning}
-            isTestingRpc={isTestingRpc}
-            rpcTestResult={rpcTestResult}
-            verifiedChainId={verifiedChainId}
-            failedScanCount={failedScanCount}
-            lastError={lastError}
-            wsNote={wsNote}
-            lastBlock={lastBlock}
-            lastGasGwei={lastGasGwei}
-            lastTrigger={lastTrigger}
-            lastSuccessAt={lastSuccessAt}
-            poolSnapshots={poolSnapshots}
-            discoveredPools={discoveredPools}
-            blockConsistency={blockConsistency}
-            balancerFeePct={balancerFeePct}
-            refEthPriceUsdc={refEthPriceUsdc}
-            optimalSizeWeth={optimalSizeWeth}
-            scans={scans}
-            latestRows={latestRows}
-            opportunityHistory={opportunityHistory}
-            simulatedRowIds={simulatedRowIds}
-            onToggleRun={() => {
-              if (killSwitchTriggered) return;
-              setIsRunning((prev) => !prev);
-            }}
-            onManualScan={() => {
-              if (killSwitchTriggered) return;
-              void executeScan('Manual', undefined, true);
-            }}
-            onTestRpc={() => {
-              void handleTestRpc();
-            }}
-            onSimulateTrade={handleSimulateTrade}
-            onOpenSettings={() => handleSelectTab('settings')}
+        {activeTab === 'adaptive-ai' && <AdaptiveAiTab />}
+
+        {activeTab === 'ai-trading' && (
+          <AiTradingTab
+            aiState={aiState}
+            onUpdateAiState={setAiState}
+            focusSymbol={focusSymbol}
+            focusInterval={focusInterval}
+            onChangeSymbol={setFocusSymbol}
+            onChangeInterval={setFocusInterval}
           />
         )}
 
-        {activeTab === 'shadow' && (
-          <ShadowTab
-            config={shadowConfig}
-            meta={shadowMeta}
-            simulations={shadowSimulations}
-            latestRows={latestRows}
-            scannerState={
-              botMeta.botRunning
-                ? serverScannerState
-                : lastError
-                  ? 'reconnecting'
-                  : isRunning && !killSwitchTriggered
-                    ? 'connected'
-                    : 'disconnected'
+        {activeTab === 'arbitrage' && (
+          <ArbitrageTab
+            scannerView={
+              <ScannerTab
+                settings={settings}
+                connectionMode={connectionMode}
+                isRunning={isRunning && !killSwitchTriggered}
+                isScanning={isScanning}
+                isTestingRpc={isTestingRpc}
+                rpcTestResult={rpcTestResult}
+                verifiedChainId={verifiedChainId}
+                failedScanCount={failedScanCount}
+                lastError={lastError}
+                wsNote={wsNote}
+                lastBlock={lastBlock}
+                lastGasGwei={lastGasGwei}
+                lastTrigger={lastTrigger}
+                lastSuccessAt={lastSuccessAt}
+                poolSnapshots={poolSnapshots}
+                discoveredPools={discoveredPools}
+                blockConsistency={blockConsistency}
+                balancerFeePct={balancerFeePct}
+                refEthPriceUsdc={refEthPriceUsdc}
+                optimalSizeWeth={optimalSizeWeth}
+                scans={scans}
+                latestRows={latestRows}
+                opportunityHistory={opportunityHistory}
+                simulatedRowIds={simulatedRowIds}
+                onToggleRun={() => {
+                  if (killSwitchTriggered) return;
+                  setIsRunning((prev) => !prev);
+                }}
+                onManualScan={() => {
+                  if (killSwitchTriggered) return;
+                  void executeScan('Manual', undefined, true);
+                }}
+                onTestRpc={() => {
+                  void handleTestRpc();
+                }}
+                onSimulateTrade={handleSimulateTrade}
+                onOpenSettings={() => handleSelectTab('settings')}
+              />
             }
-            lastSuccessAt={lastSuccessAt}
-            lastBlock={lastBlock}
-            isRunning={isRunning && !killSwitchTriggered}
-            botConnected={botMeta.connected}
-            onChangeConfig={handleChangeShadowConfig}
-            onStartAuto={handleStartAutoShadow}
-            onStopAuto={handleStopAutoShadow}
-            onSimulateBest={handleSimulateBestShadow}
-            onRunDeliberateTest={handleRunShadowDeliberateTest}
-            onClearHistory={handleClearShadowHistory}
-            errorMessage={shadowError}
+            shadowView={
+              <ShadowTab
+                config={shadowConfig}
+                meta={shadowMeta}
+                simulations={shadowSimulations}
+                latestRows={latestRows}
+                scannerState={
+                  botMeta.botRunning
+                    ? serverScannerState
+                    : lastError
+                      ? 'reconnecting'
+                      : isRunning && !killSwitchTriggered
+                        ? 'connected'
+                        : 'disconnected'
+                }
+                lastSuccessAt={lastSuccessAt}
+                lastBlock={lastBlock}
+                isRunning={isRunning && !killSwitchTriggered}
+                botConnected={botMeta.connected}
+                onChangeConfig={handleChangeShadowConfig}
+                onStartAuto={handleStartAutoShadow}
+                onStopAuto={handleStopAutoShadow}
+                onSimulateBest={handleSimulateBestShadow}
+                onRunDeliberateTest={handleRunShadowDeliberateTest}
+                onClearHistory={handleClearShadowHistory}
+                errorMessage={shadowError}
+              />
+            }
+            analyticsView={
+              <AnalyticsTab
+                shadowSimulations={shadowSimulations}
+                paperTrades={paperTrades}
+                paperConfig={paperConfig}
+                paperStats={paperStats}
+              />
+            }
           />
         )}
 
-        {activeTab === 'paper' && (
-          <PaperTab
-            config={paperConfig}
-            stats={paperStats}
-            trades={paperTrades}
-            isScannerRunning={isRunning && !killSwitchTriggered}
-            botMeta={botMeta}
-            hasServerRpc={hasServerRpc}
-            onChangeConfig={handleChangePaperConfig}
-            onChangeBotConfig={handleChangeBotConfig}
-            onStartValidation={handleStartPaperValidation}
-            onStopValidation={handleStopPaperValidation}
-            onResetPaper={handleResetPaper}
+        {activeTab === 'strategy-lab' && (
+          <StrategyLabTab
+            aiState={aiState}
+            onUpdateAiState={setAiState}
+            focusSymbol={focusSymbol}
+            focusInterval={focusInterval}
+            onJumpToBacktest={(id) => {
+              setBacktestStrategyId(id);
+              handleSelectTab('backtesting');
+            }}
           />
         )}
 
-        {activeTab === 'analytics' && (
-          <AnalyticsTab
-            shadowSimulations={shadowSimulations}
-            paperTrades={paperTrades}
-            paperConfig={paperConfig}
-            paperStats={paperStats}
+        {activeTab === 'backtesting' && (
+          <BacktestingTab
+            aiState={aiState}
+            onUpdateAiState={setAiState}
+            preselectedStrategyId={backtestStrategyId}
           />
+        )}
+
+        {activeTab === 'paper-trading' && (
+          <UnifiedPaperTab
+            aiState={aiState}
+            onUpdateAiState={setAiState}
+            arbNetUsd={
+              paperStats.realisedTotalUsdc !== null
+                ? paperStats.realisedTotalUsdc
+                : refEthPriceUsdc !== null
+                  ? paperStats.realisedTotalWeth * refEthPriceUsdc
+                  : null
+            }
+            arbTradesCount={paperTrades.length}
+            arbPaperView={
+              <PaperTab
+                config={paperConfig}
+                stats={paperStats}
+                trades={paperTrades}
+                isScannerRunning={isRunning && !killSwitchTriggered}
+                botMeta={botMeta}
+                hasServerRpc={hasServerRpc}
+                onChangeConfig={handleChangePaperConfig}
+                onChangeBotConfig={handleChangeBotConfig}
+                onStartValidation={handleStartPaperValidation}
+                onStopValidation={handleStopPaperValidation}
+                onResetPaper={handleResetPaper}
+              />
+            }
+          />
+        )}
+
+        {activeTab === 'portfolio-risk' && (
+          <PortfolioRiskTab
+            aiState={aiState}
+            onUpdateAiState={setAiState}
+            arbBalanceWeth={paperStats.currentBalanceWeth}
+            arbNetWeth={paperStats.realisedTotalWeth}
+            refEthPriceUsdc={refEthPriceUsdc}
+            arbPaused={paperConfig.paused}
+          />
+        )}
+
+        {activeTab === 'trade-history' && (
+          <TradeHistoryTab aiState={aiState} arbTrades={paperTrades} />
         )}
 
         {activeTab === 'settings' && (
-          <SettingsTab
-            settings={settings}
-            onChangeSettings={setSettings}
-            shadowConfig={shadowConfig}
-            shadowMeta={shadowMeta}
-            onChangeShadowConfig={handleChangeShadowConfig}
-            onStartAutoShadow={handleStartAutoShadow}
-            onStopAutoShadow={handleStopAutoShadow}
-            botMeta={botMeta}
-            hasServerRpc={hasServerRpc}
-            connectionMode={connectionMode}
-            verifiedChainId={verifiedChainId}
-            lastBlock={lastBlock}
-            lastSuccessAt={lastSuccessAt}
-            lastError={lastError}
-            blockConsistency={blockConsistency}
-            isTestingRpc={isTestingRpc}
-            rpcTestResult={rpcTestResult}
-            onTestRpc={() => {
-              void handleTestRpc();
-            }}
-            onChangeBotConfig={handleChangeBotConfig}
-            isScannerRunning={isRunning && !killSwitchTriggered}
-            onStartValidation={handleStartPaperValidation}
-            onStopValidation={handleStopPaperValidation}
-            paperStats={paperStats}
-            riskChecks={riskChecks}
-            onToggleRisk={handleToggleRisk}
-            onResetRisks={() => setRiskChecks({})}
-            thresholds={thresholds}
-            hardLimits={hardLimits}
-            killSwitchTriggered={killSwitchTriggered}
-            onChangeThresholds={setThresholds}
-            onChangeHardLimits={setHardLimits}
-            onKillSwitch={handleKillSwitch}
-            onResetKillSwitch={handleResetKillSwitch}
-          />
+          <div className="space-y-6">
+            <div className="bg-[#0f1729] border border-slate-800/80 rounded-xl p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-100">
+                    Engine A — Tracked AI Trading Markets
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Add spot/perp pairs supported by Binance, OKX, or Bybit (e.g. ARBUSDT, AVAXUSDT, LINKUSDT).
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newSymbolInput}
+                    onChange={(e) => setNewSymbolInput(e.target.value)}
+                    placeholder="ARBUSDT"
+                    className="bg-[#0b1222] border border-slate-700/80 rounded-lg px-3 py-1.5 text-xs text-slate-100 font-mono w-32"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sym = newSymbolInput.trim().toUpperCase();
+                      if (!sym) return;
+                      void addMarketSymbol(sym)
+                        .then((r) => {
+                          setNewSymbolInput('');
+                          setSymbolMsg(`Added ${sym} (${r.symbols.length} tracked).`);
+                          return fetchAiState();
+                        })
+                        .then((s) => setAiState(s))
+                        .catch((err) =>
+                          setSymbolMsg(err instanceof Error ? err.message : String(err))
+                        );
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-medium text-white"
+                  >
+                    Add Market
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(aiState?.symbols ?? ['BTCUSDT', 'ETHUSDT', 'SOLUSDT']).map((sym) => (
+                  <span
+                    key={sym}
+                    className="px-2.5 py-1 rounded border border-slate-700/80 bg-[#0b1222] font-mono text-[11px] text-slate-300"
+                  >
+                    {sym}
+                  </span>
+                ))}
+              </div>
+              {symbolMsg && <p className="text-xs text-blue-300">{symbolMsg}</p>}
+            </div>
+
+            <SettingsTab
+              settings={settings}
+              onChangeSettings={setSettings}
+              shadowConfig={shadowConfig}
+              shadowMeta={shadowMeta}
+              onChangeShadowConfig={handleChangeShadowConfig}
+              onStartAutoShadow={handleStartAutoShadow}
+              onStopAutoShadow={handleStopAutoShadow}
+              botMeta={botMeta}
+              hasServerRpc={hasServerRpc}
+              connectionMode={connectionMode}
+              verifiedChainId={verifiedChainId}
+              lastBlock={lastBlock}
+              lastSuccessAt={lastSuccessAt}
+              lastError={lastError}
+              blockConsistency={blockConsistency}
+              isTestingRpc={isTestingRpc}
+              rpcTestResult={rpcTestResult}
+              onTestRpc={() => {
+                void handleTestRpc();
+              }}
+              onChangeBotConfig={handleChangeBotConfig}
+              isScannerRunning={isRunning && !killSwitchTriggered}
+              onStartValidation={handleStartPaperValidation}
+              onStopValidation={handleStopPaperValidation}
+              paperStats={paperStats}
+              riskChecks={riskChecks}
+              onToggleRisk={handleToggleRisk}
+              onResetRisks={() => setRiskChecks({})}
+              thresholds={thresholds}
+              hardLimits={hardLimits}
+              killSwitchTriggered={killSwitchTriggered}
+              onChangeThresholds={setThresholds}
+              onChangeHardLimits={setHardLimits}
+              onKillSwitch={handleKillSwitch}
+              onResetKillSwitch={handleResetKillSwitch}
+            />
+          </div>
         )}
       </main>
 
       <footer className="border-t border-slate-800/80 bg-[#0b1222] mt-auto">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-500">
-          <p>Arb Lab · Arbitrum One WETH/USDC Arbitrage Monitoring Terminal</p>
-          <p>Simulation only · No private keys stored · Live execution locked</p>
+          <p>Arb Lab · Dual-Engine AI Trading & Arbitrum One Arbitrage Platform</p>
+          <p>Paper / Shadow simulation only · No private keys stored · Live execution locked</p>
         </div>
       </footer>
     </div>

@@ -1590,6 +1590,7 @@ export async function runMultiDexArbScan(params: {
         }
 
         const threshold = settings.minNetProfitWeth + settings.uncertaintyBufferWeth;
+        const repayRequiredWeth = sizeWeth + (flashLoanFeeWeth ?? 0);
         let status: OpportunityStatus = 'NOT PROFITABLE';
         let reason: string | undefined;
 
@@ -1599,16 +1600,22 @@ export async function runMultiDexArbScan(params: {
         } else if (!blockConsistent) {
           status = 'INSUFFICIENT DATA';
           reason = `Inconsistent L2 block snapshot (drift: ${legBlockDiff} blocks)`;
-        } else if (!allCostsKnown || netWeth === null) {
+        } else if (!allCostsKnown || netWeth === null || netUsdc === null) {
           status = 'INSUFFICIENT DATA';
           const missing: string[] = [];
           if (routeGasCostWeth === null) missing.push('gas price');
           if (flashLoanFeeWeth === null) missing.push('Balancer flash-loan fee');
           if (refEthPriceUsdc === null) missing.push('reference ETH/USDC price');
           reason = `UNKNOWN cost input: ${missing.join(', ')}`;
-        } else if (netWeth > threshold) {
+        } else if (wethOut < repayRequiredWeth) {
+          status = 'NOT PROFITABLE';
+          reason = `Flash-loan repayment shortfall (${wethOut.toFixed(6)} < ${repayRequiredWeth.toFixed(6)} WETH)`;
+        } else if (netWeth > threshold && netWeth > 0 && netUsdc > 0) {
           status = 'PROFITABLE (ESTIMATED)';
           hadOpportunity = true;
+        } else if (netWeth <= 0 || netUsdc <= 0) {
+          status = 'NOT PROFITABLE';
+          reason = `Negative net after costs (${netWeth.toFixed(6)} WETH)`;
         }
 
         rows.push({

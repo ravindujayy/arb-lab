@@ -332,7 +332,7 @@ export function OverviewTab({
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('scanner')}
+            onClick={() => onNavigate('arbitrage')}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#afddff] hover:text-blue-200 transition-colors self-start lg:self-auto whitespace-nowrap"
           >
             Open Live Scanner
@@ -460,7 +460,7 @@ export function OverviewTab({
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('shadow')}
+            onClick={() => onNavigate('arbitrage')}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#afddff] hover:text-blue-200 transition-colors self-start"
           >
             View Shadow Execution
@@ -505,7 +505,7 @@ export function OverviewTab({
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('scanner')}
+            onClick={() => onNavigate('arbitrage')}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#afddff] hover:text-blue-200 transition-colors self-start"
           >
             View Live Scanner
@@ -557,7 +557,7 @@ export function OverviewTab({
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('paper')}
+            onClick={() => onNavigate('paper-trading')}
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#afddff] hover:text-blue-200 transition-colors self-start"
           >
             View Paper Trading

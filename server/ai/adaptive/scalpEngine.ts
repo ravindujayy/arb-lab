@@ -1196,6 +1196,20 @@ export function computeScalpFrequencyMetrics(params: {
  * - Uses inclusive bar counts for bar-close exits and exact bar-diff for bar-open TIME_STOP exits.
  * - Uses real historical USD-M perpetual funding rates when supplied, clearly disclosing fallbacks.
  */
+/**
+ * Resolve a stop-market fill conservatively when the candle opens through the stop.
+ * A stop is not guaranteed to execute at its trigger price across a price gap.
+ */
+export function resolveStopLossFillPrice(
+  side: 'LONG' | 'SHORT',
+  stopLossPrice: number,
+  barOpen: number
+): number {
+  return side === 'LONG'
+    ? Math.min(stopLossPrice, barOpen)
+    : Math.max(stopLossPrice, barOpen);
+}
+
 export function runScalpBacktest(params: {
   symbol: string;
   interval: ScalpInterval;
@@ -1491,7 +1505,8 @@ export function runScalpBacktest(params: {
           (open.side === 'SHORT' && bar.low <= open.takeProfitPrice);
 
         if (hitSl) {
-          closeOpen(open.stopLossPrice, bar.closeTime, i, 'STOP_LOSS', true);
+          const stopFillPrice = resolveStopLossFillPrice(open.side, open.stopLossPrice, bar.open);
+          closeOpen(stopFillPrice, bar.closeTime, i, 'STOP_LOSS', true);
           closedThisBar = true;
         } else if (hitTp) {
           closeOpen(open.takeProfitPrice, bar.closeTime, i, 'TAKE_PROFIT', true);

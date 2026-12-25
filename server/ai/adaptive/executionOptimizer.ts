@@ -651,6 +651,45 @@ export interface RealisticBacktestOutput {
  *   runaway drift cancel / 1 replace, and adverse selection included in totalCostsUsd.
  * - TP exits rest as maker; SL / TIME_STOP / END_OF_DATA exits cross book as taker with slippage.
  */
+/**
+ * Funding accounting for realistic maker backtests.
+ * AVAILABLE history charges only actual settlements crossed by the position;
+ * incomplete/unavailable history retains the configured duration-based estimate.
+ */
+export function computeRealisticMakerFundingUsd(params: {
+  fundingHistory: HistoricalFundingRate[];
+  fundingHistoryStatus: ScalpFundingStatus;
+  entryTime: number;
+  exitTime: number;
+  notionalUsd: number;
+  side: 'LONG' | 'SHORT';
+  marketType: MarketInstrumentType;
+  fallbackRate8h: number;
+  costMultiplier?: number;
+}): { fundingUsd: number; source: RealisticScalpTradeRecord['fundingSource'] } {
+  const {
+    fundingHistory, fundingHistoryStatus, entryTime, exitTime, notionalUsd,
+    side, marketType, fallbackRate8h, costMultiplier = 1,
+  } = params;
+  if (marketType === 'spot') return { fundingUsd: 0, source: 'none' };
+  const sign = side === 'LONG' ? 1 : -1;
+  const mult = Math.max(0.5, costMultiplier);
+  if (fundingHistoryStatus === 'AVAILABLE') {
+    const settledRate = fundingHistory
+      .filter((item) => item.fundingTime > entryTime && item.fundingTime <= exitTime)
+      .reduce((sum, item) => sum + item.fundingRate, 0);
+    return {
+      fundingUsd: notionalUsd * settledRate * sign * mult,
+      source: 'historical',
+    };
+  }
+  const holdHours = Math.max(0, exitTime - entryTime) / (60 * 60 * 1000);
+  return {
+    fundingUsd: notionalUsd * fallbackRate8h * (holdHours / 8) * sign,
+    source: 'estimated_fallback',
+  };
+}
+
 export function runRealisticScalpBacktest(params: {
   symbol: string;
   interval: ScalpInterval;
@@ -835,16 +874,19 @@ export function runRealisticScalpBacktest(params: {
     const holdMinutes = barsHeld * intervalMins;
     const fundingPeriods = holdMinutes / (8 * 60);
 
-    let fundingUsd = 0;
-    let fundingSource: RealisticScalpTradeRecord['fundingSource'] = 'none';
-    if (marketType !== 'spot') {
-      const resolved = resolveFundingRate8hAtTime(fundingHistory, exitTime, fallbackFundingRate8h);
-      fundingSource = resolved.source;
-      const effectiveRate8h = resolved.isHistorical ? resolved.rate8h * mult : resolved.rate8h;
-      fundingUsd =
-        open.notionalUsd *
-        computeSignedFundingFraction(effectiveRate8h, fundingPeriods, open.side);
-    }
+    const funding = computeRealisticMakerFundingUsd({
+      fundingHistory,
+      fundingHistoryStatus,
+      entryTime: open.entryTime,
+      exitTime,
+      notionalUsd: open.notionalUsd,
+      side: open.side,
+      marketType,
+      fallbackRate8h: fallbackFundingRate8h,
+      costMultiplier: mult,
+    });
+    const fundingUsd = funding.fundingUsd;
+    const fundingSource = funding.source;
 
     const grossPnlUsd =
       open.side === 'LONG'

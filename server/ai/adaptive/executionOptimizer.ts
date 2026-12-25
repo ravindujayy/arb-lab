@@ -17,6 +17,7 @@ import type {
   MakerSimConfig,
   NetExpectancyEstimate,
   PendingMakerOrder,
+  RealisticMakerCostModel,
   RealisticScalpMetrics,
   RealisticScalpTradeRecord,
   ScalpBenchmarkRow,

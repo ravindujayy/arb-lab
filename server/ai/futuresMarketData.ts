@@ -307,11 +307,9 @@ export async function fetchFuturesFundingHistory(
           }
         } else if (src === 'bybit') {
           const qs = new URLSearchParams({ category: 'linear', symbol, limit: String(Math.min(200, pageSize)) });
+          if (queryStart !== undefined) qs.set('startTime', String(Math.floor(queryStart)));
           if (cursor !== undefined) qs.set('endTime', String(cursor));
-          else {
-            if (queryStart !== undefined) qs.set('startTime', String(Math.floor(queryStart)));
-            if (queryEnd !== undefined) qs.set('endTime', String(Math.floor(queryEnd)));
-          }
+          else if (queryEnd !== undefined) qs.set('endTime', String(Math.floor(queryEnd)));
           const data = await fetchJson(`https://api.bybit.com/v5/market/funding/history?${qs.toString()}`) as {
             retCode?: number; retMsg?: string;
             result?: { list?: Array<{ fundingRateTimestamp: string; fundingRate: string }> };

@@ -70,6 +70,46 @@ import {
   type ScalpIndicators,
 } from './scalpEngine.ts';
 
+/**
+ * Splits ONLY the untouched test window into disjoint chronological OOS subfolds.
+ * The selected configuration must be calibrated before testStart; no fold may overlap
+ * train/validation data. Folds are sequential test slices, not independently re-trained folds.
+ */
+export interface SequentialOosSubfoldRange {
+  fold: number;
+  startIndex: number;
+  endIndex: number;
+  testBars: number;
+}
+
+export function buildSequentialOosSubfoldRanges(
+  testStart: number,
+  testEnd: number,
+  maxFolds = 4,
+  minBarsPerFold = 16
+): SequentialOosSubfoldRange[] {
+  if (
+    !Number.isInteger(testStart) || !Number.isInteger(testEnd) ||
+    !Number.isInteger(maxFolds) || !Number.isInteger(minBarsPerFold) ||
+    testStart < 0 || testEnd < testStart || maxFolds < 2 || minBarsPerFold < 1
+  ) return [];
+
+  const totalBars = testEnd - testStart + 1;
+  const foldCount = Math.min(maxFolds, Math.floor(totalBars / minBarsPerFold));
+  if (foldCount < 2) return [];
+
+  const baseBars = Math.floor(totalBars / foldCount);
+  const ranges: SequentialOosSubfoldRange[] = [];
+  let cursor = testStart;
+  for (let i = 0; i < foldCount; i++) {
+    const bars = i === foldCount - 1 ? testEnd - cursor + 1 : baseBars;
+    const endIndex = cursor + bars - 1;
+    ranges.push({ fold: i + 1, startIndex: cursor, endIndex, testBars: bars });
+    cursor = endIndex + 1;
+  }
+  return ranges;
+}
+
 export function emptyExecutionRejections(): ExecutionRejectionStats {
   return {
     negativeExpectancy: 0,
@@ -1369,7 +1409,8 @@ export function evaluateExecutionAcceptance(params: {
   credibilityStatement: string;
 } {
   const { full, test, stress2x, walkForwardConsistencyPct, walkForwardPositiveCount, stability } = params;
-  const regWithTrades = full.byRegime.filter((r) => r.trades >= 5);
+  // Regime breadth is an OOS claim, so measure it on the untouched test window.
+  const regWithTrades = test.byRegime.filter((r) => r.trades >= 5);
   const profRegimes = regWithTrades.filter((r) => r.netProfitUsd > 0).length;
 
   const gates: ScalpGateCheck[] = [
@@ -1404,7 +1445,7 @@ export function evaluateExecutionAcceptance(params: {
       required: '>= 100 trades',
     },
     {
-      label: 'Multi-Fold Walk-Forward Positive',
+      label: 'Sequential OOS Subfold Consistency',
       passed: walkForwardPositiveCount >= 2 && walkForwardConsistencyPct >= 50,
       actual: `${walkForwardPositiveCount} folds (${walkForwardConsistencyPct}%)`,
       required: '>= 2 folds (>= 50%)',
@@ -1634,7 +1675,7 @@ function buildBaselineRows(params: {
  * Full Realistic Execution Optimization & Validation Suite:
  * - Optimizes target [0.15..0.75%] x SL ratio [0.65, 0.85, 1.05] STRICTLY ON TRAIN data only.
  * - Audits all 5 specialists individually and disables only those rejected by TRAIN+VAL evidence.
- * - Evaluates purged TRAIN / VAL / untouched TEST, 4 expanding walk-forward folds,
+ * - Evaluates purged TRAIN / VAL / untouched TEST, 4 disjoint sequential OOS subfolds,
  *   500-iter bootstrap CI, 1x/1.5x/2x cost sensitivity, ±15% stability, 6 benchmarks, and 10 gates.
  */
 export function runExecutionOptimizationSuite(params: {
@@ -1811,25 +1852,22 @@ export function runExecutionOptimizationSuite(params: {
     startingBalanceUsd, startIndex: testStart, endIndex: testEnd, precomputedIndicators: ind,
   });
 
-  // 4. Expanding Walk-Forward Validation (4 folds, 8-bar embargo)
+  // 4. Sequential OOS subfold consistency.
+  // The old implementation evaluated fold windows inside train/validation with a config
+  // selected using those same future bars. Restrict every fold to the untouched test window.
   const wfFolds: WalkForwardScalpFold[] = [];
-  const totalSpan = testEnd - trainStart + 1;
-  const foldTestLen = Math.max(40, Math.floor((totalSpan - 120) / 4));
-  for (let f = 0; f < 4; f++) {
-    const fTrainEnd = trainStart + 120 + f * foldTestLen - purge - 1;
-    const fTestStart = fTrainEnd + purge + 1;
-    const fTestEnd = f === 3 ? testEnd : Math.min(testEnd, fTestStart + foldTestLen - 1);
-    if (fTestEnd <= fTestStart + 15) continue;
+  const oosRanges = buildSequentialOosSubfoldRanges(testStart, testEnd, 4, 16);
+  for (const range of oosRanges) {
     const fr = runRealisticScalpBacktest({
       symbol, interval, source, marketType, candles: safeCandles, config: optCfg, makerConfig: makerCfg,
       fundingHistory, fundingHistoryStatus, fundingHistoryNote,
-      startingBalanceUsd, startIndex: fTestStart, endIndex: fTestEnd, precomputedIndicators: ind,
+      startingBalanceUsd, startIndex: range.startIndex, endIndex: range.endIndex, precomputedIndicators: ind,
     });
     wfFolds.push({
-      fold: f + 1,
-      trainBars: fTrainEnd - trainStart + 1,
-      embargoBars: purge,
-      testBars: fTestEnd - fTestStart + 1,
+      fold: range.fold,
+      trainBars: testStart - trainStart,
+      embargoBars: 0,
+      testBars: range.testBars,
       netRoiPct: Number(fr.metrics.netRoiPct.toFixed(2)),
       trades: fr.metrics.totalTrades,
       avgTradesPerDay: Number(fr.metrics.avgTradesPerDay.toFixed(1)),
@@ -1843,18 +1881,18 @@ export function runExecutionOptimizationSuite(params: {
   const wfConsistencyPct = wfFolds.length > 0 ? Math.round((wfPos / wfFolds.length) * 100) : 0;
 
   // 5. Bootstrap CI (500 deterministic resamples)
-  const bootstrap = computeScalpBootstrap(fullRun.trades, 500);
+  const bootstrap = computeScalpBootstrap(testRun.trades, 500);
 
   // 6. Cost sensitivity (1.0x, 1.5x, 2.0x)
   const costSensitivity: ScalpCostSensitivityRow[] = [];
-  let stress2xMetrics: RealisticScalpMetrics = fullRun.metrics;
+  let stress2xMetrics: RealisticScalpMetrics = testRun.metrics;
   for (const cm of [1.0, 1.5, 2.0]) {
     const cr = runRealisticScalpBacktest({
       symbol, interval, source, marketType, candles: safeCandles, config: optCfg, makerConfig: makerCfg,
       fundingHistory, fundingHistoryStatus, fundingHistoryNote,
       startingBalanceUsd, startIndex: trainStart, endIndex: testEnd, costMultiplier: cm, precomputedIndicators: ind,
     });
-    if (cm === 2.0) stress2xMetrics = cr.metrics;
+    // Cost-sensitivity table is full-period research; acceptance uses a separate OOS run below.
     costSensitivity.push({
       multiplier: cm,
       label: `${cm.toFixed(1)}×`,
@@ -1868,6 +1906,13 @@ export function runExecutionOptimizationSuite(params: {
       costsPctGross: cr.metrics.costsAsPctOfGrossProfit,
     });
   }
+
+  const stress2xTestRun = runRealisticScalpBacktest({
+    symbol, interval, source, marketType, candles: safeCandles, config: optCfg, makerConfig: makerCfg,
+    fundingHistory, fundingHistoryStatus, fundingHistoryNote,
+    startingBalanceUsd, startIndex: testStart, endIndex: testEnd, costMultiplier: 2.0, precomputedIndicators: ind,
+  });
+  stress2xMetrics = stress2xTestRun.metrics;
 
   // 7. ±15% Parameter Stability Sweep (6 perturbations)
   const samples: ScalpParamStabilityRow[] = [];
@@ -1883,7 +1928,7 @@ export function runExecutionOptimizationSuite(params: {
     const pr = runRealisticScalpBacktest({
       symbol, interval, source, marketType, candles: safeCandles, config: p.cfg, makerConfig: p.mCfg,
       fundingHistory, fundingHistoryStatus, fundingHistoryNote,
-      startingBalanceUsd, startIndex: trainStart, endIndex: testEnd, precomputedIndicators: ind,
+      startingBalanceUsd, startIndex: testStart, endIndex: testEnd, precomputedIndicators: ind,
     });
     samples.push({
       label: p.label,
@@ -2047,7 +2092,7 @@ export async function runExecutionMatrix(params: {
   const assess = (sym: string, iv: ScalpInterval) => {
     const c = cells.find((x) => x.symbol === sym && x.interval === iv);
     if (!c) return `${sym} ${iv} not evaluated.`;
-    return `${sym} ${iv}: ${c.verdict} — full ${c.fullRoiPct >= 0 ? '+' : ''}${c.fullRoiPct}% (${c.trades}t, exp $${c.expectancyUsd.toFixed(2)}/t, PF ${c.profitFactor ?? '—'}), OOS ${c.testRoiPct >= 0 ? '+' : ''}${c.testRoiPct}% (${c.testTrades}t), 2× cost ${c.stress2xRoiPct >= 0 ? '+' : ''}${c.stress2xRoiPct}%, fill ${c.fillRatePct}%, WF ${c.wfConsistencyPct}%, stability ${c.stabilityPct}%.`;
+    return `${sym} ${iv}: ${c.verdict} — full ${c.fullRoiPct >= 0 ? '+' : ''}${c.fullRoiPct}% (${c.trades}t, exp $${c.expectancyUsd.toFixed(2)}/t, PF ${c.profitFactor ?? '—'}), OOS ${c.testRoiPct >= 0 ? '+' : ''}${c.testRoiPct}% (${c.testTrades}t), 2× cost ${c.stress2xRoiPct >= 0 ? '+' : ''}${c.stress2xRoiPct}%, fill ${c.fillRatePct}%, OOS subfolds ${c.wfConsistencyPct}%, stability ${c.stabilityPct}%.`;
   };
 
   const validated = cells.filter((c) => c.verdict === 'VALIDATED');

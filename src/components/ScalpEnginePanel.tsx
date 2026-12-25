@@ -672,7 +672,7 @@ export function ScalpEnginePanel() {
             <div><span className="font-sans text-slate-500 block">TP Maker / Taker SL</span>{exRep.full.executionStats.makerTpExits} / {exRep.full.executionStats.emergencyTakerExits}</div>
             <div><span className="font-sans text-slate-500 block">Adverse Sel.</span>${exRep.full.totalAdverseSelectionUsd.toFixed(2)}</div>
             <div>
-              <span className="font-sans text-slate-500 block">Bootstrap 95% CI</span>
+              <span className="font-sans text-slate-500 block">OOS Bootstrap 95% CI</span>
               {exRep.bootstrap ? `${exRep.bootstrap.ci95LowPct}%..${exRep.bootstrap.ci95HighPct}%` : 'Low N'}
             </div>
           </div>
@@ -695,7 +695,7 @@ export function ScalpEnginePanel() {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-[11px]">
             <div className="rounded-lg bg-[#0a1020] border border-slate-800/80 p-3 space-y-1.5">
-              <div className="font-semibold text-slate-200">Walk-Forward ({exRep.walkForwardConsistencyPct}% pos)</div>
+              <div className="font-semibold text-slate-200">OOS Subfolds ({exRep.walkForwardConsistencyPct}% pos)</div>
               {exRep.walkForwardFolds.map((f) => (
                 <div key={f.fold} className="flex justify-between font-mono text-slate-400">
                   <span className="font-sans">Fold {f.fold} ({f.trades}t, fill {f.fillRatePct}%)</span>
@@ -704,7 +704,7 @@ export function ScalpEnginePanel() {
               ))}
             </div>
             <div className="rounded-lg bg-[#0a1020] border border-slate-800/80 p-3 space-y-1.5">
-              <div className="font-semibold text-slate-200">Cost Sensitivity (1× / 1.5× / 2×)</div>
+              <div className="font-semibold text-slate-200">Full-Period Cost Sensitivity (1× / 1.5× / 2×)</div>
               {exRep.costSensitivity.map((r) => (
                 <div key={r.label} className="flex justify-between font-mono text-slate-400">
                   <span>{r.label} ({r.trades}t, ${r.totalCostsUsd})</span>
@@ -713,7 +713,7 @@ export function ScalpEnginePanel() {
               ))}
             </div>
             <div className="rounded-lg bg-[#0a1020] border border-slate-800/80 p-3 space-y-1.5">
-              <div className="font-semibold text-slate-200">±15% Stability ({exRep.parameterStability.profitableCount}/{exRep.parameterStability.perturbationsTested})</div>
+              <div className="font-semibold text-slate-200">OOS ±15% Stability ({exRep.parameterStability.profitableCount}/{exRep.parameterStability.perturbationsTested})</div>
               {exRep.parameterStability.samples.map((s) => (
                 <div key={s.label} className="flex justify-between font-mono text-slate-400">
                   <span className="font-sans">{s.label}</span>

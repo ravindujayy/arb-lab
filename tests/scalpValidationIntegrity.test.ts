@@ -27,9 +27,9 @@ test('OOS subfolds are chronological, disjoint, complete, and confined to untouc
 });
 
 test('OOS subfold builder handles short and invalid test windows safely', () => {
-  assert.deepEqual(buildSequentialOosSubfoldRanges(100, 120, 4, 16), [
-    { fold: 1, startIndex: 100, endIndex: 110, testBars: 11 },
-    { fold: 2, startIndex: 111, endIndex: 120, testBars: 10 },
+  assert.deepEqual(buildSequentialOosSubfoldRanges(100, 131, 4, 16), [
+    { fold: 1, startIndex: 100, endIndex: 115, testBars: 16 },
+    { fold: 2, startIndex: 116, endIndex: 131, testBars: 16 },
   ]);
   assert.deepEqual(buildSequentialOosSubfoldRanges(100, 110, 4, 16), []);
   assert.deepEqual(buildSequentialOosSubfoldRanges(120, 100, 4, 16), []);

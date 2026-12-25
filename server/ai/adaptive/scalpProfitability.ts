@@ -1,4 +1,4 @@
-import type { ScalpTradeRecord, ScalpExecutionModelLabel, ScalpStyle } from '../../../src/scalpTypes.ts';
+import type { ScalpTradeRecord, ScalpStyle } from '../../../src/scalpTypes.ts';
 import type { MarketRegime } from '../../../src/aiTypes.ts';
 
 export type ScalpProfitabilityStatus = 'positive_evidence' | 'negative_evidence' | 'inconclusive' | 'insufficient_sample';

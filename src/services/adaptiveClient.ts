@@ -11,6 +11,7 @@ import type {
   ExecutionMatrixReport,
   ExecutionOptimizationReport,
   ScalpComparisonReport,
+  ScalpCostAttributionReport,
   ScalpConfig,
   ScalpInterval,
   ScalpMatrixReport,
@@ -274,6 +275,21 @@ export async function runExecutionMatrixApi(params: {
 }): Promise<{ report: ExecutionMatrixReport; state: ScalpPaperState }> {
   return parseJson(
     await fetch('/api/adaptive/scalp/matrix-execution', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    })
+  );
+}
+
+
+export async function fetchScalpCostAttribution(params: {
+  interval: ScalpInterval;
+  side: 'LONG' | 'SHORT';
+  winProb: number;
+}): Promise<{ report: ScalpCostAttributionReport }> {
+  return parseJson(
+    await fetch('/api/adaptive/scalp/cost-attribution', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),

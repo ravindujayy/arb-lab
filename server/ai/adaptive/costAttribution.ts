@@ -26,10 +26,10 @@ export interface ScalpCostAttributionReport {
 }
 
 /**
- * Read-only decomposition of the existing realistic maker cost model.
+ * Read-only decomposition of configured execution-cost assumptions.
  * Does not change fees, fills, expectancy, configuration, or trading state.
- * Funding is the configured-rate estimate used by the engine, not a replay of
- * historical exchange funding settlements.
+ * This is an analytical estimate, not a replay of realized maker fills:
+ * the maker simulator calculates adverse selection dynamically from each fill candle.
  */
 export function buildScalpCostAttribution(params: {
   cfg: ScalpConfig;
@@ -53,7 +53,7 @@ export function buildScalpCostAttribution(params: {
       { key: 'spread', label: 'Expected spread crossing', pctOfNotional: blended.spreadBlendedPct },
       { key: 'slippage', label: 'Expected emergency-exit slippage', pctOfNotional: blended.slippageBlendedPct },
       { key: 'funding', label: 'Estimated funding', pctOfNotional: blended.fundingPct },
-      { key: 'adverseSelection', label: 'Expected adverse selection', pctOfNotional: blended.expectedAdverseSelectionPct },
+      { key: 'adverseSelection', label: 'Expected adverse selection (assumption)', pctOfNotional: blended.expectedAdverseSelectionPct },
     ];
     const componentTotal = components.reduce((sum, item) => sum + item.pctOfNotional, 0);
     if (Math.abs(componentTotal - blended.totalExpectedCostPct) > 1e-10) {
@@ -74,10 +74,11 @@ export function buildScalpCostAttribution(params: {
     winProbabilityUsed: Math.max(0, Math.min(1, params.winProb)),
     fundingMethod: marketType === 'spot' ? 'none_spot' : 'configured_rate_estimate',
     assumptions: [
-      'Uses the existing engine fee and execution-cost configuration without modifying it.',
-      'Maker take-profit exits assume no spread crossing or slippage.',
+      'Uses configured maker/taker fees, spread, slippage, and funding inputs without modifying them.',
+      'Maker take-profit exits assume no spread crossing or exit slippage.',
       'Emergency exits use the configured taker fee, half-spread, slippage, and adverse-selection assumptions.',
       'Expected cost blends maker take-profit and emergency taker exits using the supplied win probability.',
+      'Adverse-selection estimate uses a fixed 35% spike-intensity proxy on the emergency-exit branch; actual maker fills use candle-dependent intensity.',
       marketType === 'spot'
         ? 'Spot market: funding is excluded.'
         : 'Funding is estimated from the configured 8-hour rate and estimated holding periods; historical settlements are not replayed here.',

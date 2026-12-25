@@ -1675,7 +1675,7 @@ function buildBaselineRows(params: {
  * Full Realistic Execution Optimization & Validation Suite:
  * - Optimizes target [0.15..0.75%] x SL ratio [0.65, 0.85, 1.05] STRICTLY ON TRAIN data only.
  * - Audits all 5 specialists individually and disables only those rejected by TRAIN+VAL evidence.
- * - Evaluates purged TRAIN / VAL / untouched TEST, 4 expanding walk-forward folds,
+ * - Evaluates purged TRAIN / VAL / untouched TEST, 4 disjoint sequential OOS subfolds,
  *   500-iter bootstrap CI, 1x/1.5x/2x cost sensitivity, ±15% stability, 6 benchmarks, and 10 gates.
  */
 export function runExecutionOptimizationSuite(params: {
@@ -2092,7 +2092,7 @@ export async function runExecutionMatrix(params: {
   const assess = (sym: string, iv: ScalpInterval) => {
     const c = cells.find((x) => x.symbol === sym && x.interval === iv);
     if (!c) return `${sym} ${iv} not evaluated.`;
-    return `${sym} ${iv}: ${c.verdict} — full ${c.fullRoiPct >= 0 ? '+' : ''}${c.fullRoiPct}% (${c.trades}t, exp $${c.expectancyUsd.toFixed(2)}/t, PF ${c.profitFactor ?? '—'}), OOS ${c.testRoiPct >= 0 ? '+' : ''}${c.testRoiPct}% (${c.testTrades}t), 2× cost ${c.stress2xRoiPct >= 0 ? '+' : ''}${c.stress2xRoiPct}%, fill ${c.fillRatePct}%, WF ${c.wfConsistencyPct}%, stability ${c.stabilityPct}%.`;
+    return `${sym} ${iv}: ${c.verdict} — full ${c.fullRoiPct >= 0 ? '+' : ''}${c.fullRoiPct}% (${c.trades}t, exp $${c.expectancyUsd.toFixed(2)}/t, PF ${c.profitFactor ?? '—'}), OOS ${c.testRoiPct >= 0 ? '+' : ''}${c.testRoiPct}% (${c.testTrades}t), 2× cost ${c.stress2xRoiPct >= 0 ? '+' : ''}${c.stress2xRoiPct}%, fill ${c.fillRatePct}%, OOS subfolds ${c.wfConsistencyPct}%, stability ${c.stabilityPct}%.`;
   };
 
   const validated = cells.filter((c) => c.verdict === 'VALIDATED');

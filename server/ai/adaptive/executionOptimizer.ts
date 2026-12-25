@@ -43,7 +43,6 @@ import { runBacktestOnCandles } from '../backtester.ts';
 import {
   assertPerpetualMarketData,
   fetchFuturesKlines,
-  resolveFundingRate8hAtTime,
   type FuturesKlinesResponse,
   type HistoricalFundingRate,
 } from '../futuresMarketData.ts';
@@ -64,7 +63,6 @@ import {
   computeRealisticMakerCostModel,
   computeScalpCostBreakdown,
   computeScalpFrequencyMetrics,
-  computeSignedFundingFraction,
   createDefaultScalpConfig,
   evaluateScalpBar,
   runScalpBacktest,
@@ -872,7 +870,6 @@ export function runRealisticScalpBacktest(params: {
       ? Math.max(1, exitIdx - open.entryBarIdx + 1)
       : Math.max(1, exitIdx - open.entryBarIdx);
     const holdMinutes = barsHeld * intervalMins;
-    const fundingPeriods = holdMinutes / (8 * 60);
 
     const funding = computeRealisticMakerFundingUsd({
       fundingHistory,

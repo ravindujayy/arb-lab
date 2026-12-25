@@ -1,8 +1,6 @@
 import type { OhlcvCandle } from '../../../src/aiTypes.ts';
-import type { ScalpConfig, ScalpInterval, ScalpStyle } from '../../../src/scalpTypes.ts';
+import type { ScalpConfig, ScalpInterval, ScalpStyle, ScalpRejectionStats } from '../../../src/scalpTypes.ts';
 import { buildScalpIndicators, evaluateScalpBar } from './scalpEngine.ts';
-
-export type ScalpRejectionGate = 'costGate' | 'liquiditySpread' | 'volatility' | 'noSignal' | 'nonFiniteRejected';
 
 export interface ScalpRejectionAttributionReport {
   symbol: string;
@@ -12,7 +10,7 @@ export interface ScalpRejectionAttributionReport {
   candidateBars: number;
   rawSignalBars: number;
   rawSignalsByStyle: Record<ScalpStyle, number>;
-  exclusiveRejections: Record<ScalpRejectionGate, number>;
+  exclusiveRejections: ScalpRejectionStats;
   overlappingFlags: { liquiditySpread: number; volatility: number; costGateLong: number; costGateShort: number; nonFinite: number };
   regimeCounts: Record<string, number>;
   volumeRatio: { belowConfiguredFloor: number; median: number | null; p25: number | null; p75: number | null };
@@ -37,8 +35,9 @@ export function runScalpRejectionAttribution(params: {
 }): ScalpRejectionAttributionReport {
   const { symbol, interval, candles, config } = params;
   const ind = buildScalpIndicators(candles, config.filters.vwapWindow);
-  const exclusiveRejections: Record<ScalpRejectionGate, number> = {
-    costGate: 0, liquiditySpread: 0, volatility: 0, noSignal: 0, nonFiniteRejected: 0,
+  const exclusiveRejections: ScalpRejectionStats = {
+    costGate: 0, liquiditySpread: 0, volatility: 0, cooldown: 0, frequencyCap: 0,
+    dailyProfitLock: 0, dailyLossLimit: 0, drawdownBreaker: 0, noSignal: 0, nonFiniteRejected: 0,
   };
   const rawSignalsByStyle: Record<ScalpStyle, number> = {
     short_momentum: 0, micro_trend: 0, ema_pullback: 0, vwap_reversion: 0, range_scalp: 0,
@@ -50,7 +49,7 @@ export function runScalpRejectionAttribution(params: {
   for (let idx = 0; idx < candles.length; idx++) {
     if (idx < Math.max(55, config.filters.vwapWindow)) { warmupBars++; continue; }
     const result = evaluateScalpBar({ candles, ind, idx, interval, cfg: config });
-    exclusiveRejections[result.rejectType ?? 'noSignal']++;
+    if (result.rejectType) exclusiveRejections[result.rejectType]++;
     regimeCounts[result.regime] = (regimeCounts[result.regime] ?? 0) + 1;
     if (result.candidate) candidateBars++;
     if (result.diagnostics.rawSignals.length) rawSignalBars++;
@@ -69,10 +68,10 @@ export function runScalpRejectionAttribution(params: {
   const eligible = candles.length - warmupBars;
   const medianVolume = quantile(ratios, 0.5), medianAtr = quantile(atrPcts, 0.5);
   const interpretation: string[] = [];
-  if (eligible && belowVolume / eligible >= 0.25) interpretation.push('Liquidity floor excludes at least 25% of evaluated bars; review with fill-quality and cost evidence before changing it.');
-  if (eligible && (belowAtr + aboveAtr) / eligible >= 0.25) interpretation.push('Volatility gates exclude at least 25% of evaluated bars; consider regime-specific validation.');
-  if (candidateBars === 0) interpretation.push('No candidate survived the current engine gates in this sample; this report does not imply the strategy is profitable or that loosening filters is safe.');
-  if (!interpretation.length) interpretation.push('No single measured pre-filter dominates at the 25% level. Inspect style/regime counts and run realistic execution backtests.');
+  if (eligible && belowVolume / eligible >= 0.25) interpretation.push('At least 25% of evaluated bars are below the configured liquidity floor; review alongside fill quality and execution costs before changing it.');
+  if (eligible && (belowAtr + aboveAtr) / eligible >= 0.25) interpretation.push('Volatility boundaries exclude at least 25% of evaluated bars; validate any regime-specific adjustment out-of-sample.');
+  if (candidateBars === 0) interpretation.push('No candidate survived current engine gates in this sample. Counts alone do not establish profitability or justify loosening filters.');
+  if (!interpretation.length) interpretation.push('No single measured pre-filter dominates at the 25% level. Inspect strategy/regime counts and use realistic execution backtests.');
   return {
     symbol, interval, evaluatedBars: eligible, warmupBars, candidateBars, rawSignalBars, rawSignalsByStyle,
     exclusiveRejections, overlappingFlags, regimeCounts,

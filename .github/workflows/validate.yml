@@ -27,6 +27,9 @@ jobs:
       - name: Scalp integrity tests
         run: bun test tests/scalpBacktestIntegrity.test.ts
 
+      - name: Scalp validation integrity tests
+        run: bun test tests/scalpValidationIntegrity.test.ts
+
       - name: Scalp rejection attribution tests
         run: bun test tests/scalpRejectionAttribution.test.ts
 

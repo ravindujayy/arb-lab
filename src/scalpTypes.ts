@@ -994,3 +994,38 @@ export interface ScalpPaperCostLedgerReport extends ScalpPaperCostLedgerGroup {
   fundingSourceCounts: Record<string, number>;
   groups: ScalpPaperCostLedgerGroup[];
 }
+
+
+export interface ScalpProfitabilityGroup {
+  key: string;
+  trades: number;
+  wins: number;
+  losses: number;
+  winRatePct: number;
+  winRateCi95LowPct: number;
+  winRateCi95HighPct: number;
+  expectancyUsd: number;
+  expectancyCi95LowUsd: number | null;
+  expectancyCi95HighUsd: number | null;
+  profitFactor: number | null;
+  netPnlUsd: number;
+  maxDrawdownUsd: number;
+  avgFeesUsd: number;
+  avgSpreadUsd: number;
+  avgSlippageUsd: number;
+  avgFundingUsd: number;
+  avgAdverseSelectionUsd: number;
+  estimatedFundingTrades: number;
+  missingFundingSourceTrades: number;
+  status: 'positive_evidence' | 'negative_evidence' | 'inconclusive' | 'insufficient_sample';
+}
+
+export interface ScalpProfitabilityReport {
+  label: 'simulated_paper_records';
+  sourceRecordLimit: number;
+  minTradesForEvidence: number;
+  totalTrades: number;
+  styles: Array<ScalpProfitabilityGroup & { style: ScalpStyle }>;
+  regimes: Array<ScalpProfitabilityGroup & { regime: MarketRegime }>;
+  note: string;
+}

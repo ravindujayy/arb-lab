@@ -292,6 +292,8 @@ export interface ColdStartExpectancyDiagnostic {
   stopGrossPct: number;
   expectedGrossProfitPct: number;
   expectedCostPct: number;
+  /** Full auditable maker-TP / emergency-taker / probability-weighted cost components. */
+  costModel: RealisticMakerCostModel;
   expectedNetPnlPct: number;
   minRequiredWinProb: number | null;
   minRequiredWinProbAtMaxAdaptiveTp: number | null;

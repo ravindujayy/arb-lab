@@ -1278,6 +1278,7 @@ test('22-23. Cold-start expectancy diagnostic reports unreachable positive expec
     winProbUsed: est.costModel!.blendedRoundTrip.winProbUsed,
     expectedGrossProfitPct: est.expectedGrossProfitPct,
     expectedCostPct: est.costModel!.blendedRoundTrip.totalExpectedCostPct,
+    costModel: est.costModel!,
     expectedNetPnlPct: est.expectedNetPnlPct,
     costToGrossRatio: est.costToGrossRatio,
     rewardToRiskNet: est.rewardToRiskNet,

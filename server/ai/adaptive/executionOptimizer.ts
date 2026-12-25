@@ -17,6 +17,7 @@ import type {
   MakerSimConfig,
   NetExpectancyEstimate,
   PendingMakerOrder,
+  RealisticMakerCostModel,
   RealisticScalpMetrics,
   RealisticScalpTradeRecord,
   ScalpBenchmarkRow,
@@ -270,6 +271,7 @@ export function computeColdStartExpectancyDiagnostic(params: {
   winProbUsed: number;
   expectedGrossProfitPct: number;
   expectedCostPct: number;
+  costModel: RealisticMakerCostModel;
   expectedNetPnlPct: number;
   costToGrossRatio: number;
   rewardToRiskNet: number;
@@ -289,6 +291,7 @@ export function computeColdStartExpectancyDiagnostic(params: {
     winProbUsed,
     expectedGrossProfitPct,
     expectedCostPct,
+    costModel,
     expectedNetPnlPct,
     costToGrossRatio,
     rewardToRiskNet,
@@ -391,6 +394,7 @@ export function computeColdStartExpectancyDiagnostic(params: {
     stopGrossPct: candidate.stopGrossPct,
     expectedGrossProfitPct,
     expectedCostPct,
+    costModel,
     expectedNetPnlPct,
     minRequiredWinProb,
     minRequiredWinProbAtMaxAdaptiveTp,
@@ -502,6 +506,7 @@ export function evaluateNetExpectancy(params: {
     winProbUsed,
     expectedGrossProfitPct,
     expectedCostPct: totalExpectedCostPct,
+    costModel,
     expectedNetPnlPct,
     costToGrossRatio,
     rewardToRiskNet,

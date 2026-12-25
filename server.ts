@@ -12,6 +12,7 @@ import { runStrategyOptimization } from './server/ai/optimizer.ts';
 import { StrategySearchManager } from './server/ai/searchEngine.ts';
 import { AdaptiveAiStore } from './server/ai/adaptive/adaptiveStore.ts';
 import { ScalpPaperStore } from './server/ai/adaptive/scalpStore.ts';
+import { buildScalpCostAttribution } from './server/ai/adaptive/costAttribution.ts';
 import type { ScalpInterval } from './src/scalpTypes.ts';
 import { validateStrategyConfig } from './server/ai/strategyEngine.ts';
 import {
@@ -1091,6 +1092,28 @@ async function startServer() {
   // =========================================================================
   app.get('/api/adaptive/scalp/state', (_req: Request, res: Response) => {
     res.json(scalpStore.getState());
+  });
+
+  // Read-only cost attribution. This endpoint never writes to PAPER state or config.
+  app.post('/api/adaptive/scalp/cost-attribution', (req: Request, res: Response) => {
+    try {
+      const state = scalpStore.getState();
+      const side = req.body?.side === 'SHORT' ? 'SHORT' : 'LONG';
+      const rawWinProb = Number(req.body?.winProb);
+      const winProb = Number.isFinite(rawWinProb) ? Math.max(0, Math.min(1, rawWinProb)) : 0.5;
+      const interval = parseScalpInterval(req.body?.interval);
+      const report = buildScalpCostAttribution({
+        cfg: state.config,
+        makerCfg: state.makerConfig,
+        interval,
+        side,
+        winProb,
+        marketType: 'usd_m_perpetual',
+      });
+      res.json({ ok: true, report });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.post('/api/adaptive/scalp/tick', async (_req: Request, res: Response) => {

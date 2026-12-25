@@ -332,6 +332,13 @@ export class ScalpPaperStore {
     });
   }
 
+  // Returns the newest persisted PAPER trade records for server-side read-only reports.
+  // Public state intentionally exposes a smaller slice for dashboard payload size.
+  getTradeHistory(limit = 500): ScalpTradeRecord[] {
+    const boundedLimit = Math.max(0, Math.min(500, Math.floor(limit)));
+    return this.state.trades.slice(0, boundedLimit);
+  }
+
   getState(): ScalpPaperState {
     const today = this.computeTodayStats();
     return {

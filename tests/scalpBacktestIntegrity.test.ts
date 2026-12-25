@@ -1439,3 +1439,88 @@ test('realistic maker funding charges only crossed historical settlements', asyn
   assert.equal(spot.fundingUsd, 0);
   assert.equal(spot.source, 'none');
 });
+
+
+test('funding history paginates Binance until the requested window is covered', async () => {
+  const { fetchFuturesFundingHistory } = await import('../server/ai/futuresMarketData.ts');
+  const calls: URL[] = [];
+  const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
+    const url = new URL(rawUrl);
+    calls.push(url);
+    const start = Number(url.searchParams.get('startTime') ?? 0);
+    const rows = start <= 0
+      ? Array.from({ length: 10 }, (_, i) => ({ fundingTime: (i + 1) * 1_000, fundingRate: '0.0001' }))
+      : [{ fundingTime: 11_000, fundingRate: '0.0001' }, { fundingTime: 12_000, fundingRate: '0.0001' }];
+    return rows;
+  };
+  const result = await fetchFuturesFundingHistory('BTCUSDT', 'binance', {
+    startTimeMs: 0, endTimeMs: 12_000, limit: 10, fetchJsonFn,
+  });
+  assert.equal(result.status, 'AVAILABLE');
+  assert.equal(result.rates.length, 12);
+  assert.equal(calls.length, 2);
+  assert.equal(Number(calls[1].searchParams.get('startTime')), 10_001);
+});
+
+test('funding history paginates Bybit backwards and preserves the lower time bound', async () => {
+  const { fetchFuturesFundingHistory } = await import('../server/ai/futuresMarketData.ts');
+  const calls: URL[] = [];
+  const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
+    const url = new URL(rawUrl);
+    calls.push(url);
+    const end = Number(url.searchParams.get('endTime'));
+    const list = end > 10_000
+      ? Array.from({ length: 10 }, (_, i) => ({ fundingRateTimestamp: String(12_000 - i * 1_000), fundingRate: '0.0001' }))
+      : [{ fundingRateTimestamp: '2000', fundingRate: '0.0001' }, { fundingRateTimestamp: '1000', fundingRate: '0.0001' }];
+    return { retCode: 0, result: { list } };
+  };
+  const result = await fetchFuturesFundingHistory('BTCUSDT', 'bybit', {
+    startTimeMs: 0, endTimeMs: 12_000, limit: 10, fetchJsonFn,
+  });
+  assert.equal(result.status, 'AVAILABLE');
+  assert.equal(result.rates.length, 12);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].searchParams.get('startTime'), '0');
+});
+
+test('funding history paginates OKX using its older-than cursor', async () => {
+  const { fetchFuturesFundingHistory } = await import('../server/ai/futuresMarketData.ts');
+  const calls: URL[] = [];
+  const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
+    const url = new URL(rawUrl);
+    calls.push(url);
+    const after = Number(url.searchParams.get('after') ?? Infinity);
+    const data = after === Infinity
+      ? Array.from({ length: 10 }, (_, i) => ({ fundingTime: String(12_000 - i * 1_000), fundingRate: '0.0001' }))
+      : [{ fundingTime: '2000', fundingRate: '0.0001' }, { fundingTime: '1000', fundingRate: '0.0001' }];
+    return { code: '0', data };
+  };
+  const result = await fetchFuturesFundingHistory('BTCUSDT', 'okx', {
+    startTimeMs: 0, endTimeMs: 12_000, limit: 10, fetchJsonFn,
+  });
+  assert.equal(result.status, 'AVAILABLE');
+  assert.equal(result.rates.length, 12);
+  assert.equal(calls.length, 2);
+  assert.equal(Number(calls[1].searchParams.get('after')), 2_999);
+});
+
+test('funding history remains PARTIAL when the requested end is not covered', async () => {
+  const { fetchFuturesFundingHistory } = await import('../server/ai/futuresMarketData.ts');
+  const start = 1_000_000_000;
+  const end = 2_000_000_000;
+  const fetchJsonFn = async (rawUrl: string): Promise<unknown> => {
+    if (rawUrl.includes('binance')) {
+      return [
+        { fundingTime: start, fundingRate: '0.0001' },
+        { fundingTime: end - 9 * 60 * 60 * 1000, fundingRate: '0.0001' },
+      ];
+    }
+    if (rawUrl.includes('bybit')) return { retCode: 0, result: { list: [] } };
+    return { code: '0', data: [] };
+  };
+  const result = await fetchFuturesFundingHistory('BTCUSDT', 'binance', {
+    startTimeMs: start, endTimeMs: end, fetchJsonFn,
+  });
+  assert.equal(result.status, 'PARTIAL');
+  assert.match(result.note, /complete requested-window coverage could not be proven/);
+});

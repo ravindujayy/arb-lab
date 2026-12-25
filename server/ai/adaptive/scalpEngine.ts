@@ -30,7 +30,6 @@ import { SCALP_TARGET_GRID } from '../../../src/scalpTypes.ts';
 import {
   assertPerpetualMarketData,
   fetchFuturesKlines,
-  resolveFundingRate8hAtTime,
   type FuturesKlinesResponse,
   type HistoricalFundingRate,
 } from '../futuresMarketData.ts';

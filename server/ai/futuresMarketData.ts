@@ -337,7 +337,7 @@ export async function fetchFuturesFundingHistory(
           const qs = new URLSearchParams({ instId, limit: String(Math.min(400, pageSize)) });
           if (cursor !== undefined) qs.set('after', String(cursor));
           const data = await fetchJson(`https://www.okx.com/api/v5/public/funding-rate-history?${qs.toString()}`) as {
-            code?: string; msg?: string; data?: Array<{ fundingTime: string; fundingRate: string }>;
+            code?: string; msg?: string; data?: Array<{ fundingTime: string; fundingRate: string; realizedRate?: string }>;
           };
           if (data?.code !== undefined && data.code !== '0') throw new Error(`OKX code ${data.code}: ${data.msg ?? 'request failed'}`);
           const list = data?.data;
@@ -345,7 +345,7 @@ export async function fetchFuturesFundingHistory(
           pageLength = list.length;
           pageRates = list.map((r) => ({
             fundingTime: Number(r.fundingTime),
-            fundingRate: Number(r.fundingRate),
+            fundingRate: Number(r.realizedRate),
             source: 'okx' as ExchangeSource,
           })).filter((r) => Number.isFinite(r.fundingTime) && Number.isFinite(r.fundingRate));
           if (pageLength === 0 || pageLength < pageSize) exhausted = true;

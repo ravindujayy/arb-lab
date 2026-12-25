@@ -23,6 +23,9 @@ test('cost attribution reconciles all blended components to the engine total at 
   }
   assert.equal(report.fundingMethod, 'configured_rate_estimate');
   assert.ok(report.assumptions.some((item) => item.includes('historical settlements are not replayed')));
+  assert.ok(report.assumptions.some((item) => item.includes('fixed 35% spike-intensity proxy')));
+  assert.ok(report.assumptions.some((item) => item.includes('candle-dependent intensity')));
+  assert.match(report.scenarios[0].components.find((item) => item.key === 'adverseSelection')?.label ?? '', /assumption/);
 });
 
 test('spot attribution excludes funding and remains reconciled', () => {

@@ -42,9 +42,9 @@ export function ScalpCostAttributionPanel({ interval }: Props) {
     <Panel className="p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h4 className="text-sm font-semibold text-slate-100">Realistic Execution Cost Attribution</h4>
+          <h4 className="text-sm font-semibold text-slate-100">Configured Execution Cost Estimate</h4>
           <p className="text-[11px] text-slate-400">
-            Read-only decomposition of the same maker cost model used by the execution engine.
+            Read-only estimate from configured fees and execution assumptions; not a replay of actual maker fills.
           </p>
         </div>
         <div className="flex items-center gap-2 text-xs">

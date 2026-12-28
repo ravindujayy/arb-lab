@@ -114,3 +114,12 @@ This version does not modify AutoHedge's Director, its handoff to the
 **Execution-Agent**, the Execution-Agent prompt, or its order-generation
 process. It does not enable live trading, account access, wallet access or
 private-key handling.
+
+
+## Version 10 — Bollinger-band breakout research candidate
+
+Version 10 adds a fifth fixed-rule candidate inspired by Bollinger-band and volatility-breakout examples catalogued in quant-trading. The rule enters when a completed close breaks above the upper Bollinger band calculated from the prior 20 completed closes, with a 200-bar SMA trend confirmation. It exits when a completed close falls below the prior middle band or the SMA trend filter. Signals are simulated at the next candle open, matching the other candidates.
+
+Three predeclared nearby profiles (15/2.0/150, 20/2.0/200, and 25/2.2/250 for band period / standard-deviation multiplier / trend period) are included in descriptive parameter sensitivity. The candidate receives the same chronological holdout, period-matched buy-and-hold comparison, walk-forward folds, cost stresses and lagged regime trade diagnostics. This is a new research hypothesis, not a performance improvement claim. The reused holdout is not used to select a profile.
+
+No changes are made to AutoHedge Director, its handoff to the **Execution-Agent**, the Execution-Agent prompt, or its order-generation process. No live trading or account access is enabled.

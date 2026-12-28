@@ -6,10 +6,14 @@ on:
       - integration/three-frameworks-paper
     paths:
       - "adapters/autohedge/backtest_matrix.py"
+      - "adapters/autohedge/walk_forward.py"
+      - "adapters/autohedge/cost_sensitivity.py"
       - "adapters/autohedge/historical_backtest.py"
       - "adapters/autohedge/ema_trend_strategy.py"
       - "adapters/autohedge/tests/test_historical_backtest.py"
       - "adapters/autohedge/tests/test_backtest_matrix.py"
+      - "adapters/autohedge/tests/test_walk_forward.py"
+      - "adapters/autohedge/tests/test_cost_sensitivity.py"
       - "adapters/autohedge/BACKTEST_MATRIX.md"
       - ".github/workflows/binance-historical-backtest.yml"
   workflow_dispatch:

@@ -21,6 +21,7 @@ from .research_strategies import (
     STRATEGIES,
     generate_donchian_breakout_signals,
     generate_rsi_mean_reversion_signals,
+    generate_macd_momentum_signals,
 )
 
 
@@ -81,6 +82,7 @@ def run_matrix(
                     "ema_trend": generate_ema_trend_signals,
                     "donchian_breakout": generate_donchian_breakout_signals,
                     "rsi_mean_reversion": generate_rsi_mean_reversion_signals,
+                    "macd_momentum": generate_macd_momentum_signals,
                 }
                 strategy_comparison = {}
                 strategy_reports = {}
@@ -208,7 +210,7 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 8,
+        "report_version": 9,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "Fixed-rule EMA trend, Donchian breakout, and RSI mean-reversion research comparison",
@@ -227,6 +229,7 @@ def run_matrix(
             "walk_forward_initial_history_fraction": 0.50,
             "research_strategies": STRATEGIES,
             "parameter_sensitivity_profiles_per_strategy": 3,
+            "research_strategy_count": len(STRATEGIES),
             "parameter_sensitivity_is_descriptive_only": True,
             "cost_sensitivity_scenarios": [
                 {"name": "baseline", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 5.0},
@@ -276,8 +279,8 @@ def run_matrix(
             for candidate in STRATEGIES
         },
         "limitations": [
-            "This is a fixed baseline, not an optimized or proven profitable strategy.",
-            "All three candidates receive matching 70/30 chronological holdouts, period-matched buy-and-hold benchmarks, and independent starting capital.",
+            "These are fixed research candidates, not optimized or proven profitable strategies.",
+            "All candidates receive matching 70/30 chronological holdouts, period-matched buy-and-hold benchmarks, and independent starting capital.",
             "Rolling walk-forward folds are independent portfolios with equal-weight descriptive fold statistics, not a compounded account curve.",
             "A chronological holdout or rolling walk-forward result is not proof of future performance.",
             "Parameter sensitivity profiles reuse the same holdout and are descriptive only; they are not independent validation or a basis for selecting parameters.",

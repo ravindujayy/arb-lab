@@ -1,4 +1,5 @@
 import { verifyIndependentResearchArtifacts } from './independentResearchArtifacts.ts';
+import { auditStrategyFragility, type FragilityTrade, type FragilityPolicy } from './strategyFragilityAudit.ts';
 import type { ResearchEvidenceEnvelope } from './researchEvidenceProvenance.ts';
 import { verifyResearchEvidenceEnvelope } from './researchEvidenceProvenance.ts';
 import {
@@ -46,7 +47,34 @@ export function evaluateStoredResearchEvidence(
       )
     : null;
 
+  let fragilityAudit: ReturnType<typeof auditStrategyFragility> | null = null;
+  let fragilityAuditError: string | null = null;
+  const artifactBundle = envelope.report.independentArtifacts;
+  if (artifactBundle && typeof artifactBundle === 'object' && !Array.isArray(artifactBundle)) {
+    const bundle = artifactBundle as Record<string, unknown>;
+    if (bundle.fragilityAuditInput && typeof bundle.fragilityAuditInput === 'object' &&
+        !Array.isArray(bundle.fragilityAuditInput)) {
+      const input = bundle.fragilityAuditInput as Record<string, unknown>;
+      const expectedReport = bundle.fragilityAuditReport;
+      try {
+        fragilityAudit = auditStrategyFragility(
+          input.trades as FragilityTrade[],
+          input.policy as FragilityPolicy | undefined,
+        );
+        if (!expectedReport || JSON.stringify(fragilityAudit) !== JSON.stringify(expectedReport)) {
+          throw new Error('Fragility audit report does not match server recomputation.');
+        }
+      } catch (error) {
+        fragilityAuditError = error instanceof Error ? error.message : String(error);
+        fragilityAudit = null;
+      }
+    }
+  }
+
   const evaluation = evaluateStrategyCandidate(evidence, policy);
+  const fragilityReasons = !fragilityAudit
+    ? ['Independent strategy fragility audit is missing or failed.']
+    : fragilityAudit.rejectionReasons;
   return {
     mode: 'STORED_RESEARCH_EVIDENCE_EVALUATION_ONLY' as const,
     executionAllowed: false as const,
@@ -58,6 +86,8 @@ export function evaluateStoredResearchEvidence(
     attestationLevel: 'AUTHENTICATED_SHARED_SECRET_RUNNER_ASSERTION' as const,
     independentlyVerified: false as const,
     independentArtifactVerification,
+    fragilityAudit,
+    fragilityAuditError,
     evaluation: {
       ...evaluation,
       // A runner's claims are not independent validation. Keep the candidate
@@ -66,12 +96,14 @@ export function evaluateStoredResearchEvidence(
       score: null,
       rejectionReasons: [
         ...evaluation.rejectionReasons,
+        ...fragilityReasons,
         'Runner assertions are not independent validation artifacts; independent evidence verification is still required.',
       ],
     },
     limitations: [
       'The shared-secret runner identity proves possession of a configured secret, not execution of the claimed source or dataset.',
       'Validation booleans inside candidateEvidence are runner assertions and are not independently verified by this endpoint.',
+      'The fragility audit is recomputed from submitted trade rows; it does not authenticate those rows or their regime labels.',
       'This result cannot authorize strategy promotion, order generation, or live execution.',
     ],
   };

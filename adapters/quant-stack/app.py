@@ -187,7 +187,8 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         delta = desired_position - position
         turnover_cost = abs(delta) * fee_rate
         short_weight = 1.0 - hedge_weight
-        borrow_cost = (short_weight * borrow_daily * interval_hours / 24.0) if desired_position != 0 else 0.0
+        short_leg_weight = short_weight if desired_position > 0 else hedge_weight
+        borrow_cost = (short_leg_weight * borrow_daily * interval_hours / 24.0) if desired_position != 0 else 0.0
         next_return_a = float(np.expm1(a[i + 1] - a[i]))
         next_return_b = float(np.expm1(b[i + 1] - b[i]))
         gross = desired_position * (
@@ -201,7 +202,9 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         if desired_position != 0:
             active_trade_return += net
             exposure_periods += 1
-        if position != 0 and desired_position == 0:
+        elif position != 0:
+            # Include the exit transaction cost in the completed trade result.
+            active_trade_return += net
             completed_trades.append(active_trade_return)
             if active_trade_return > 0:
                 wins += 1
@@ -225,10 +228,6 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     downside = returns_array[returns_array < 0]
     downside_std = float(np.sqrt(np.mean(np.square(downside)))) if len(downside) else 0.0
     sortino = (mean_return / downside_std * np.sqrt(periods_per_year)) if downside_std > 0 else 0.0
-    if position != 0:
-        completed_trades.append(active_trade_return)
-        if active_trade_return > 0:
-            wins += 1
     final_equity = equity
     total_net = final_equity - 1.0
     return {
@@ -254,6 +253,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "sortinoAnnualized": float(sortino),
             "completedTrades": len(completed_trades),
             "entries": trade_count,
+            "openPositionAtEnd": position != 0,
             "winRatePct": (wins / len(completed_trades) * 100.0) if completed_trades else 0.0,
             "exposurePct": exposure_periods / len(returns_array) * 100.0,
             "averageHedgeRatio": float(np.mean(beta_samples)) if beta_samples else None,

@@ -7,6 +7,7 @@ recommendations or claims of profitability.
 from __future__ import annotations
 
 from typing import Sequence
+from statistics import mean, pstdev
 
 from .historical_backtest import Bar, normalize_bars
 
@@ -148,9 +149,42 @@ def generate_macd_momentum_signals(
     return signals
 
 
+
+def generate_bollinger_breakout_signals(
+    rows: Sequence[dict | Bar], *, band_period: int = 20,
+    stddev_multiplier: float = 2.0, trend_period: int = 200,
+    start_index: int = 0,
+) -> list[str]:
+    """Break above prior Bollinger upper band with a long-term SMA filter."""
+    if band_period < 2 or trend_period < 2 or stddev_multiplier <= 0:
+        raise ValueError("Invalid Bollinger breakout parameters")
+    bars = normalize_bars(rows)
+    if not isinstance(start_index, int) or not 0 <= start_index < len(bars):
+        raise ValueError("start_index must identify a candle within the input series")
+    closes = [bar.close for bar in bars]
+    signals = ["HOLD"] * len(bars)
+    in_position = False
+    for i in range(max(start_index, band_period, trend_period - 1)):
+        pass
+    for i in range(max(start_index, band_period, trend_period - 1), len(bars)):
+        prior = closes[i-band_period:i]
+        middle = mean(prior)
+        upper = middle + stddev_multiplier * pstdev(prior)
+        trend = mean(closes[i-trend_period+1:i+1])
+        if in_position:
+            if closes[i] < middle or closes[i] < trend:
+                signals[i] = "FLAT"
+                in_position = False
+        elif closes[i] > upper and closes[i] > trend:
+            signals[i] = "LONG"
+            in_position = True
+    return signals
+
+
 STRATEGIES = {
     "ema_trend": "ema20_50_200_rsi14_baseline_v1",
     "donchian_breakout": "donchian20_entry_10_exit_v1",
     "rsi_mean_reversion": "rsi14_30_55_sma200_filter_v1",
     "macd_momentum": "macd12_26_9_sma200_filter_v1",
+    "bollinger_breakout": "bollinger20_2_sma200_breakout_v1",
 }

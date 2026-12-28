@@ -33,6 +33,9 @@ test('validates three chronological untouched test windows after stressed costs'
   assert.equal(report.eligibleForHumanReview, true);
   assert.equal(report.foldCount, 3);
   assert.equal(report.totalTestTrades, 30);
+  assert.equal(report.candidateId, 'wf-candidate');
+  assert.equal(report.strategyVersion, 'v1');
+  assert.equal(report.totalTestDays, 89);
   assert.ok((report.meanFoldNetReturnFraction ?? 0) > 0);
 });
 test('rejects overlapping or non-chronological test windows', () => {
@@ -57,7 +60,7 @@ test('rejects duplicate trade IDs and invalid timestamps', () => {
   assert.throws(() => validateWalkForward(folds, trades, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' }), /unique/);
   const badTime = [...tradesForFold(0), ...tradesForFold(1), ...tradesForFold(2)];
   badTime[0] = { ...badTime[0], exitTime: 'not-a-date' };
-  assert.throws(() => validateWalkForward(folds, badTime, assumptions, 10_000), /UTC ISO-8601/);
+  assert.throws(() => validateWalkForward(folds, badTime, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' }), /UTC ISO-8601/);
 });
 test('rejects a negative mean return after stress costs', () => {
   const trades = [...tradesForFold(0, -20), ...tradesForFold(1, -20), ...tradesForFold(2, -20)];

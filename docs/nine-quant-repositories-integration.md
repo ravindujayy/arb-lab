@@ -240,3 +240,8 @@ A pure snapshot comparator is implemented in `server/integrations/executionRecon
 This is deliberately a diagnostic primitive, not a live venue connector. It does not submit, amend or cancel orders, and it does not autonomously pause or resume trading. It consumes caller-supplied exchange and ledger snapshots; it cannot establish that those snapshots are authentic, complete or synchronized. Production adoption requires authenticated exchange reads, durable client-order idempotency before submission, fill-level reconciliation, and escalation through the existing authoritative risk controls.
 
 The existing Director-Agent → Execution-Agent order-generation handoff is unchanged. This work does not introduce another order manager or connect research adapters to live execution.
+
+
+### Candle cadence and duration integrity
+
+The market-data integrity gate also rejects overlapping/irregular candle starts (positive spacing shorter than the requested interval) and candles whose close timestamp does not match the requested interval duration. A series can be strictly increasing and contain no exact duplicate timestamps while still overlapping; such rows must not pass merely because they are ordered. This is a structural check only and does not authenticate exchange data or establish that a venue's candle history is complete.

@@ -1,0 +1,11 @@
+services:
+  quant-stack:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      QUANT_STACK_API_KEY: ${QUANT_STACK_API_KEY:?Set QUANT_STACK_API_KEY to a strong random secret}
+    ports:
+      # Local-only binding; do not expose this adapter directly to the internet.
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped

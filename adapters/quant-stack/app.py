@@ -164,6 +164,37 @@ def _spread_half_life(residuals: np.ndarray) -> float:
     return float(half_life) if np.isfinite(half_life) else float("nan")
 
 
+def _regime_stability_diagnostics(log_price_a: np.ndarray, log_price_b: np.ndarray) -> tuple[float, float, int]:
+    """Describe hedge-ratio and spread half-life variation across 3 trailing sub-regimes."""
+    if len(log_price_a) != len(log_price_b) or len(log_price_a) < 90:
+        return float("nan"), float("nan"), 0
+    beta_values = []
+    half_lives = []
+    edges = np.linspace(0, len(log_price_a), 4, dtype=int)
+    for start, end in zip(edges[:-1], edges[1:]):
+        segment_a = log_price_a[start:end]
+        segment_b = log_price_b[start:end]
+        if len(segment_a) < 30:
+            continue
+        design = np.column_stack((np.ones(len(segment_b)), segment_b))
+        alpha, beta = np.linalg.lstsq(design, segment_a, rcond=None)[0]
+        if not np.isfinite(beta) or beta <= 0:
+            continue
+        residuals = segment_a - (alpha + beta * segment_b)
+        half_life = _spread_half_life(residuals)
+        beta_values.append(float(beta))
+        if np.isfinite(half_life):
+            half_lives.append(float(half_life))
+    if len(beta_values) < 2:
+        return float("nan"), float("nan"), len(beta_values)
+    beta_mean = float(np.mean(beta_values))
+    beta_cv = float(np.std(beta_values, ddof=1) / abs(beta_mean)) if abs(beta_mean) > 1e-12 else float("nan")
+    half_life_cv = float("nan")
+    if len(half_lives) >= 2 and float(np.mean(half_lives)) > 1e-12:
+        half_life_cv = float(np.std(half_lives, ddof=1) / np.mean(half_lives))
+    return beta_cv, half_life_cv, len(beta_values)
+
+
 def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     if req.asset_a == req.asset_b:
         raise ValueError("Pair assets must be different")
@@ -198,6 +229,9 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     beta_samples = []
     cointegration_pvalues = []
     spread_half_lives = []
+    regime_beta_cvs = []
+    regime_half_life_cvs = []
+    regime_diagnostic_windows = 0
     cointegration_qualified_bars = 0
     cointegration_rejected_bars = 0
     # Bonferroni adjustment across the caller-declared candidate-pair universe.
@@ -208,6 +242,12 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         # Fit hedge ratio using bars strictly before the decision bar.
         hist_a = a[i - req.lookback:i]
         hist_b = b[i - req.lookback:i]
+        # Regime diagnostics partition only this pre-decision trailing window.
+        beta_cv, half_life_cv, regime_segments = _regime_stability_diagnostics(hist_a, hist_b)
+        if regime_segments >= 2:
+            regime_diagnostic_windows += 1
+        regime_beta_cvs.append(beta_cv)
+        regime_half_life_cvs.append(half_life_cv)
         # The Engle-Granger test uses only the trailing window available before this decision bar.
         cointegration_pvalue = _cointegration_pvalue(hist_a, hist_b)
         cointegration_pvalues.append(cointegration_pvalue)
@@ -362,6 +402,9 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "invalidSpreadHalfLifeWindows": int((~np.isfinite(spread_half_lives)).sum()),
             "medianSpreadHalfLifeBars": float(np.nanmedian(spread_half_lives)) if np.isfinite(spread_half_lives).any() else None,
             "p90SpreadHalfLifeBars": float(np.nanpercentile(spread_half_lives, 90)) if np.isfinite(spread_half_lives).any() else None,
+            "regimeDiagnosticWindows": regime_diagnostic_windows,
+            "medianSubwindowHedgeRatioCV": float(np.nanmedian(regime_beta_cvs)) if np.isfinite(regime_beta_cvs).any() else None,
+            "medianSubwindowHalfLifeCV": float(np.nanmedian(regime_half_life_cvs)) if np.isfinite(regime_half_life_cvs).any() else None,
             "endingEquityFromOne": final_equity,
         },
         "equityCurve": [float(x) for x in equity_curve[-500:]],
@@ -372,6 +415,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "New entries require a trailing-window Engle-Granger cointegration p-value below the Bonferroni-adjusted threshold 0.05 / pairUniverseSize; declare the full candidate-pair universe before selection. The test uses prior bars only.",
             "Bonferroni corrects across the declared pair universe, not repeated overlapping time-window tests. The Engle-Granger filter is not proof of future stability; use pre-registered pair universes and walk-forward validation.",
             "Spread half-life is a trailing-window AR(1) diagnostic only; invalid or non-mean-reverting windows are reported as unavailable. It is not yet an entry gate and does not establish stable future mean reversion.",
+            "Regime diagnostics split each prior trailing window into three contiguous subwindows and report hedge-ratio and half-life dispersion. They are descriptive stability checks, not formal regime detection or entry gates.",
             "Any position still open at the final evaluated close is forcibly liquidated and its estimated exit cost is included.",
             "No live orders are created and no profitability is guaranteed.",
         ],

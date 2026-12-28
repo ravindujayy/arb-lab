@@ -1,7 +1,30 @@
-import { Router, type Request, type Response } from 'express';
+import { timingSafeEqual } from 'node:crypto';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 
 const router = Router();
+router.use(requireQuantStackProxyKey);
 const ALLOWED_TIMEFRAMES = new Set(['1m','3m','5m','15m','30m','1h','2h','4h','1d']);
+
+export function isValidQuantStackProxyAuthorization(authorization: string | undefined, configuredKey: string | undefined): boolean {
+  const expectedKey = configuredKey?.trim();
+  if (!expectedKey || !authorization?.startsWith('Bearer ')) return false;
+  const supplied = Buffer.from(authorization.slice(7), 'utf8');
+  const expected = Buffer.from(expectedKey, 'utf8');
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
+function requireQuantStackProxyKey(req: Request, res: Response, next: NextFunction): void {
+  const configuredKey = process.env.QUANT_STACK_PROXY_API_KEY;
+  if (!configuredKey?.trim()) {
+    res.status(503).json({ ok: false, failClosed: true, error: 'Quant stack proxy authentication is not configured.' });
+    return;
+  }
+  if (!isValidQuantStackProxyAuthorization(req.header('authorization'), configuredKey)) {
+    res.status(401).json({ ok: false, error: 'Quant stack proxy authentication failed.' });
+    return;
+  }
+  next();
+}
 
 function adapterBase(): URL | null {
   const raw = process.env.QUANT_STACK_ADAPTER_URL?.trim();

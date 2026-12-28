@@ -18,6 +18,7 @@ from .cost_sensitivity import run_cost_sensitivity
 from .parameter_sensitivity import run_parameter_sensitivity
 from .trade_diagnostics import run_trade_diagnostics
 from .statistical_validation import run_statistical_validation, apply_benjamini_hochberg
+from .portfolio_risk import analyze_portfolio_curves
 from .research_strategies import (
     STRATEGIES,
     generate_donchian_breakout_signals,
@@ -156,6 +157,7 @@ def run_matrix(
                         "cost_sensitivity": candidate_costs,
                         "trade_diagnostics": trade_diagnostics,
                         "statistical_validation": statistical_validation,
+                        "holdout_equity_curve": holdout_report["equity_curve"],
                     }
                     strategy_reports[candidate] = candidate_report
 
@@ -214,6 +216,17 @@ def run_matrix(
         market_row["strategy_comparison"][candidate]["statistical_validation"] = record
 
     successes = [r for r in results if r["status"] == "success"]
+    portfolio_risk = {}
+    for interval in normalized_intervals:
+        portfolio_risk[interval] = {}
+        interval_rows = [row for row in successes if row["interval"] == interval]
+        for candidate in STRATEGIES:
+            curves = {
+                row["symbol"]: row["strategy_comparison"][candidate]["holdout_equity_curve"]
+                for row in interval_rows
+                if row["strategy_comparison"][candidate]["holdout_equity_curve"]
+            }
+            portfolio_risk[interval][candidate] = analyze_portfolio_curves(curves)
     ranked = sorted(
         successes,
         key=lambda r: (
@@ -223,7 +236,7 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 11,
+        "report_version": 12,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "Fixed-rule EMA trend, Donchian breakout, RSI mean-reversion, MACD momentum and Bollinger breakout research comparison",
@@ -245,6 +258,8 @@ def run_matrix(
             "research_strategy_count": len(STRATEGIES),
             "statistical_validation": "Newey-West HAC trade expectancy; 95% CI; Benjamini-Hochberg across all strategy-market tests",
             "minimum_trades_for_expectancy_screen": 30,
+            "portfolio_risk_analysis": "equal-weight and capped inverse-volatility diagnostics on common holdout timestamps; retrospective only",
+            "portfolio_max_asset_weight": 0.40,
             "parameter_sensitivity_is_descriptive_only": True,
             "cost_sensitivity_scenarios": [
                 {"name": "baseline", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 5.0},
@@ -261,6 +276,7 @@ def run_matrix(
             "ranking_basis": "per-strategy out-of-sample net return, then lower out-of-sample max drawdown; descriptive only",
         },
         "results": results,
+        "portfolio_risk_by_interval_strategy": portfolio_risk,
         "oos_ranking": [
             {
                 "symbol": r["symbol"],

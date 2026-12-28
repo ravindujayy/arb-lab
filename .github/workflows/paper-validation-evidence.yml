@@ -4,9 +4,21 @@ on:
   push:
     branches:
       - integration/nine-quant-repositories-paper
+    paths:
+      - 'server/integrations/paperValidationEvidence.ts'
+      - 'tests/paperValidationEvidence.test.ts'
+      - '.github/workflows/paper-validation-evidence.yml'
   pull_request:
     branches:
       - integration/three-frameworks-paper
+    paths:
+      - 'server/integrations/paperValidationEvidence.ts'
+      - 'tests/paperValidationEvidence.test.ts'
+      - '.github/workflows/paper-validation-evidence.yml'
+
+concurrency:
+  group: paper-validation-evidence-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   paper-evidence:

@@ -25,7 +25,7 @@ class ParameterSensitivityTests(unittest.TestCase):
         result = run_parameter_sensitivity(bars, split)
 
         self.assertEqual(result["status"], "success")
-        self.assertEqual(result["method"], "four_strategy_three_predeclared_profiles_same_chronological_holdout")
+        self.assertEqual(result["method"], "five_strategy_three_predeclared_profiles_same_chronological_holdout")
         self.assertEqual(result["holdout_first_candle_open_time_ms"], bars[split]["open_time"])
         self.assertEqual(result["holdout_last_candle_open_time_ms"], bars[-1]["open_time"])
         self.assertEqual(set(result["strategies"]), {

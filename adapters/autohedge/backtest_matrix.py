@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Sequence
 
 from .ema_trend_strategy import generate_ema_trend_signals
-from .historical_backtest import BacktestError, fetch_binance_spot_bars, run_backtest
+from .historical_backtest import BacktestError, fetch_binance_spot_history, run_backtest
 
 
 DEFAULT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
@@ -23,7 +23,8 @@ def run_matrix(
     symbols: Sequence[str] = DEFAULT_SYMBOLS,
     intervals: Sequence[str] = DEFAULT_INTERVALS,
     *,
-    limit: int = 1000,
+    limit: int = 100_000,
+    start_time_ms: int = 1514764800000,
     initial_cash: float = 10_000.0,
     fee_rate: float = 0.001,
     slippage_bps: float = 5.0,
@@ -35,15 +36,15 @@ def run_matrix(
         raise BacktestError("At least one symbol and one interval are required")
     if any(not s.isalnum() or not s.endswith("USDT") for s in normalized_symbols):
         raise BacktestError("Only alphanumeric USDT symbols are supported")
-    if not 3 <= int(limit) <= 1000:
-        raise BacktestError("limit must be between 3 and 1000")
+    if not 3 <= int(limit) <= 100_000:
+        raise BacktestError("limit must be between 3 and 100000")
 
     results = []
     for symbol in normalized_symbols:
         for interval in normalized_intervals:
             item = {"symbol": symbol, "interval": interval}
             try:
-                bars = fetch_binance_spot_bars(symbol, interval=interval, limit=limit)
+                bars = fetch_binance_spot_history(\n                    symbol, interval=interval, start_time_ms=start_time_ms, max_candles=limit\n                )
                 signals = generate_ema_trend_signals(bars)
                 split = max(2, min(len(bars) - 1, int(len(bars) * 0.70)))
                 holdout_signals = generate_ema_trend_signals(bars, start_index=split)[split:]
@@ -94,7 +95,7 @@ def run_matrix(
         "configuration": {
             "symbols": list(normalized_symbols),
             "intervals": list(normalized_intervals),
-            "requested_candles_per_market": int(limit),
+            "maximum_candles_per_market": int(limit),\n            "history_start_time_ms": int(start_time_ms),
             "initial_cash_per_market": float(initial_cash),
             "fee_rate_per_side": float(fee_rate),
             "slippage_bps_per_side": float(slippage_bps),
@@ -134,14 +135,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--symbols", default=",".join(DEFAULT_SYMBOLS))
     parser.add_argument("--intervals", default=",".join(DEFAULT_INTERVALS))
-    parser.add_argument("--limit", type=int, default=1000)
+    parser.add_argument("--limit", type=int, default=100000, help="maximum candles per market")\n    parser.add_argument("--start-date", default="2018-01-01", help="UTC history start date (YYYY-MM-DD)")
     parser.add_argument("--output", type=Path, default=Path("data/backtest-matrix.json"))
     args = parser.parse_args(argv)
-    report = run_matrix(
-        [x for x in args.symbols.split(",") if x.strip()],
-        [x for x in args.intervals.split(",") if x.strip()],
-        limit=args.limit,
-    )
+    start_dt = datetime.strptime(args.start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)\n    report = run_matrix(\n        [x for x in args.symbols.split(",") if x.strip()],\n        [x for x in args.intervals.split(",") if x.strip()],\n        limit=args.limit,\n        start_time_ms=int(start_dt.timestamp() * 1000),\n    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps(report["summary"], indent=2))

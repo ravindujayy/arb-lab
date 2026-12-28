@@ -28,6 +28,7 @@ export interface MarketIntegrityReport {
   malformedCount: number;
   duplicateCount: number;
   outOfOrderCount: number;
+  irregularIntervalCount: number;
   gapCount: number;
   missingIntervals: number;
   openCandleCount: number;
@@ -74,6 +75,7 @@ export function auditMarketDataIntegrity(
   let malformedCount = 0;
   let duplicateCount = 0;
   let outOfOrderCount = 0;
+  let irregularIntervalCount = 0;
   let gapCount = 0;
   let missingIntervals = 0;
   let openCandleCount = 0;
@@ -97,7 +99,7 @@ export function auditMarketDataIntegrity(
       candle.high >= Math.max(candle.open, candle.close, candle.low) &&
       candle.low <= Math.min(candle.open, candle.close, candle.high) &&
       typeof candle.closed === 'boolean' &&
-      candle.closeTime - candle.openTime < intervalMs + 1;
+      candle.closeTime - candle.openTime === intervalMs - 1;
     if (!valid) {
       malformedCount++;
       continue;
@@ -107,6 +109,7 @@ export function auditMarketDataIntegrity(
       const delta = candle.openTime - previousOpenTime;
       if (delta === 0) duplicateCount++;
       else if (delta < 0) outOfOrderCount++;
+      else if (delta < intervalMs) irregularIntervalCount++;
       else if (delta > intervalMs) {
         gapCount++;
         missingIntervals += Math.max(1, Math.round(delta / intervalMs) - 1);
@@ -124,6 +127,7 @@ export function auditMarketDataIntegrity(
   if (malformedCount) rejectionReasons.push(`Malformed candle rows: ${malformedCount}.`);
   if (duplicateCount) rejectionReasons.push(`Duplicate candle timestamps: ${duplicateCount}.`);
   if (outOfOrderCount) rejectionReasons.push(`Out-of-order candle timestamps: ${outOfOrderCount}.`);
+  if (irregularIntervalCount) rejectionReasons.push(`Unexpected candle spacing shorter than ${interval}: ${irregularIntervalCount}.`);
   if (rules.requireContiguous && gapCount) rejectionReasons.push(`Candle history contains ${gapCount} gap(s), approximately ${missingIntervals} missing interval(s).`);
   if (rules.requireClosed && openCandleCount) rejectionReasons.push(`Unclosed/future candles present: ${openCandleCount}.`);
   if (rules.requireFresh && stale) rejectionReasons.push('Latest candle is stale or no valid candle timestamp is available.');
@@ -142,6 +146,7 @@ export function auditMarketDataIntegrity(
     malformedCount,
     duplicateCount,
     outOfOrderCount,
+    irregularIntervalCount,
     gapCount,
     missingIntervals,
     openCandleCount,

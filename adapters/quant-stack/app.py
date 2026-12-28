@@ -67,6 +67,8 @@ class PortfolioOptimizeRequest(BaseModel):
             raise ValueError("All asset return series must have the same number of observations")
         if not lengths or next(iter(lengths)) < 30:
             raise ValueError("At least 30 aligned observations are required")
+        if next(iter(lengths)) > 5000:
+            raise ValueError("At most 5000 aligned observations are allowed")
         for asset, series in value.items():
             if not asset.strip() or not all(np.isfinite(x) for x in series):
                 raise ValueError(f"Invalid return observations for {asset!r}")

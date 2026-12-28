@@ -4,10 +4,24 @@ on:
   push:
     branches:
       - integration/nine-quant-repositories-paper
+    paths:
+      - 'server/integrations/strategyEvaluation.ts'
+      - 'tests/strategyEvaluation.test.ts'
+      - 'tests/strategyCandidateAdapters.test.ts'
+      - '.github/workflows/strategy-evaluation.yml'
   pull_request:
     branches:
       - main
       - integration/three-frameworks-paper
+    paths:
+      - 'server/integrations/strategyEvaluation.ts'
+      - 'tests/strategyEvaluation.test.ts'
+      - 'tests/strategyCandidateAdapters.test.ts'
+      - '.github/workflows/strategy-evaluation.yml'
+
+concurrency:
+  group: strategy-evaluation-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   strategy-evaluation:

@@ -242,7 +242,14 @@ def run_matrix(
                     "oos_buy_and_hold_return_percent": row["strategy_comparison"][candidate]["chronological_holdout"]["buy_and_hold"]["net_return_percent"],
                     "trade_count": row["strategy_comparison"][candidate]["chronological_holdout"]["metrics"]["trade_count"],
                 }
-                for row in successes
+                for row in sorted(
+                    successes,
+                    key=lambda row: (
+                        row["strategy_comparison"][candidate]["chronological_holdout"]["metrics"]["net_return_percent"],
+                        -row["strategy_comparison"][candidate]["chronological_holdout"]["metrics"]["max_drawdown_percent"],
+                    ),
+                    reverse=True,
+                )
             ]
             for candidate in STRATEGIES
         },

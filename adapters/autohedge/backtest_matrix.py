@@ -15,7 +15,11 @@ from .ema_trend_strategy import generate_ema_trend_signals
 from .historical_backtest import BacktestError, fetch_binance_spot_history, run_backtest
 from .walk_forward import run_walk_forward
 from .cost_sensitivity import run_cost_sensitivity
-from .research_strategies import STRATEGIES
+from .research_strategies import (
+    STRATEGIES,
+    generate_donchian_breakout_signals,
+    generate_rsi_mean_reversion_signals,
+)
 
 
 DEFAULT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
@@ -70,43 +74,40 @@ def run_matrix(
                 bars = fetch_binance_spot_history(
                     symbol, interval=interval, start_time_ms=start_time_ms, max_candles=limit
                 )
-                signals = generate_ema_trend_signals(bars)
                 split = max(2, min(len(bars) - 1, int(len(bars) * 0.70)))
-                holdout_signals = generate_ema_trend_signals(bars, start_index=split)[split:]
-                report = run_backtest(
-                    bars,
-                    signals,
-                    out_of_sample_signals=holdout_signals,
-                    initial_cash=initial_cash,
-                    fee_rate=fee_rate,
-                    slippage_bps=slippage_bps,
-                )
-                in_sample_report = run_backtest(
-                    bars[:split],
-                    signals[:split],
-                    initial_cash=initial_cash,
-                    fee_rate=fee_rate,
-                    slippage_bps=slippage_bps,
-                    _include_out_of_sample=False,
-                )
-                oos_benchmark = _buy_and_hold(
-                    bars[split:], initial_cash, fee_rate, slippage_bps
-                )
-                walk_forward = run_walk_forward(
-                    bars, folds=5, initial_history_fraction=0.50,
-                    initial_cash=initial_cash, fee_rate=fee_rate, slippage_bps=slippage_bps,
-                )
-                cost_sensitivity = run_cost_sensitivity(
-                    bars, folds=5, initial_history_fraction=0.50,
-                    initial_cash=initial_cash, strategy_name="ema_trend",
-                )
-                strategy_comparison = {
-                    "ema_trend": {
-                        "walk_forward": walk_forward,
-                        "cost_sensitivity": cost_sensitivity,
-                    }
+                generators = {
+                    "ema_trend": generate_ema_trend_signals,
+                    "donchian_breakout": generate_donchian_breakout_signals,
+                    "rsi_mean_reversion": generate_rsi_mean_reversion_signals,
                 }
-                for candidate in ("donchian_breakout", "rsi_mean_reversion"):
+                strategy_comparison = {}
+                strategy_reports = {}
+                for candidate, generator in generators.items():
+                    candidate_signals = (
+                        generate_ema_trend_signals(bars)
+                        if candidate == "ema_trend"
+                        else generator(bars)
+                    )
+                    holdout_signals = generator(bars, start_index=split)[split:]
+                    candidate_report = run_backtest(
+                        bars,
+                        candidate_signals,
+                        out_of_sample_signals=holdout_signals,
+                        initial_cash=initial_cash,
+                        fee_rate=fee_rate,
+                        slippage_bps=slippage_bps,
+                    )
+                    in_sample_report = run_backtest(
+                        bars[:split],
+                        candidate_signals[:split],
+                        initial_cash=initial_cash,
+                        fee_rate=fee_rate,
+                        slippage_bps=slippage_bps,
+                        _include_out_of_sample=False,
+                    )
+                    oos_benchmark = _buy_and_hold(
+                        bars[split:], initial_cash, fee_rate, slippage_bps
+                    )
                     candidate_walk = run_walk_forward(
                         bars, folds=5, initial_history_fraction=0.50,
                         initial_cash=initial_cash, fee_rate=fee_rate,
@@ -117,9 +118,36 @@ def run_matrix(
                         initial_cash=initial_cash, strategy_name=candidate,
                     )
                     strategy_comparison[candidate] = {
+                        "chronological_holdout": {
+                            "metrics": candidate_report["out_of_sample"],
+                            "buy_and_hold": oos_benchmark,
+                            "first_candle_open_time_ms": bars[split].open_time,
+                            "last_candle_open_time_ms": bars[-1].open_time,
+                        },
+                        "in_sample": {
+                            "metrics": in_sample_report["metrics"],
+                            "buy_and_hold": _buy_and_hold(
+                                bars[:split], initial_cash, fee_rate, slippage_bps
+                            ),
+                        },
                         "walk_forward": candidate_walk,
                         "cost_sensitivity": candidate_costs,
                     }
+                    strategy_reports[candidate] = candidate_report
+
+                report = strategy_reports["ema_trend"]
+                signals = generate_ema_trend_signals(bars)
+                walk_forward = strategy_comparison["ema_trend"]["walk_forward"]
+                cost_sensitivity = strategy_comparison["ema_trend"]["cost_sensitivity"]
+                in_sample_report = run_backtest(
+                    bars[:split],
+                    signals[:split],
+                    initial_cash=initial_cash,
+                    fee_rate=fee_rate,
+                    slippage_bps=slippage_bps,
+                    _include_out_of_sample=False,
+                )
+                oos_benchmark = strategy_comparison["ema_trend"]["chronological_holdout"]["buy_and_hold"]
                 item.update({
                     "status": "success",
                     "first_candle_open_time_ms": bars[0].open_time,
@@ -168,7 +196,7 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 5,
+        "report_version": 6,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "Fixed-rule EMA trend, Donchian breakout, and RSI mean-reversion research comparison",
@@ -198,7 +226,7 @@ def run_matrix(
             "failed_markets": len(results) - len(successes),
             "walk_forward_successful_markets": sum(1 for row in successes if row.get("walk_forward", {}).get("status") == "success"),
             "cost_sensitivity_successful_markets": sum(1 for row in successes if len(row.get("walk_forward_cost_sensitivity", {}).get("scenarios", [])) == 3),
-            "ranking_basis": "out-of-sample net return, then lower out-of-sample max drawdown; descriptive only",
+            "ranking_basis": "per-strategy out-of-sample net return, then lower out-of-sample max drawdown; descriptive only",
         },
         "results": results,
         "oos_ranking": [
@@ -212,9 +240,23 @@ def run_matrix(
             }
             for r in ranked
         ],
+        "oos_ranking_by_strategy": {
+            candidate: [
+                {
+                    "symbol": row["symbol"],
+                    "interval": row["interval"],
+                    "oos_net_return_percent": row["strategy_comparison"][candidate]["chronological_holdout"]["metrics"]["net_return_percent"],
+                    "oos_max_drawdown_percent": row["strategy_comparison"][candidate]["chronological_holdout"]["metrics"]["max_drawdown_percent"],
+                    "oos_buy_and_hold_return_percent": row["strategy_comparison"][candidate]["chronological_holdout"]["buy_and_hold"]["net_return_percent"],
+                    "trade_count": row["strategy_comparison"][candidate]["chronological_holdout"]["metrics"]["trade_count"],
+                }
+                for row in successes
+            ]
+            for candidate in STRATEGIES
+        },
         "limitations": [
             "This is a fixed baseline, not an optimized or proven profitable strategy.",
-            "In-sample, out-of-sample, and buy-and-hold metrics use matching chronological date ranges and independent starting capital.",
+            "All three candidates receive matching 70/30 chronological holdouts, period-matched buy-and-hold benchmarks, and independent starting capital.",
             "Rolling walk-forward folds are independent portfolios with equal-weight descriptive fold statistics, not a compounded account curve.",
             "A chronological holdout or rolling walk-forward result is not proof of future performance.",
             "Fees and slippage are estimates; spread, market impact, latency, partial fills, liquidity, and taxes are not modeled.",

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createResearchEvidenceEnvelope } from '../server/integrations/researchEvidenceProvenance.ts';
 import { evaluateStoredResearchEvidence } from '../server/integrations/storedEvidenceEvaluation.ts';
+import { auditStrategyFragility } from '../server/integrations/strategyFragilityAudit.ts';
 
 const candidateEvidence = {
   candidateId: 'ema-v2', source: 'freqtrade', strategyVersion: '2.0',
@@ -54,4 +55,31 @@ test('rejects missing candidate evidence object', () => {
     report: {},
   }, '2026-04-02T00:00:00Z');
   assert.throws(() => evaluateStoredResearchEvidence(record, expected), /missing its runner-produced/);
+});
+
+test('recomputes supplied fragility artifact and exposes diagnostics', () => {
+  const trades = Array.from({length:120},(_,i)=>{
+    const gross = i % 7 === 0 ? 2 : 1;
+    return {
+      id: 'frag-'+i,
+      closedAt: new Date(Date.UTC(2026,0,1+i)).toISOString(),
+      regime: ['trend','range','volatile'][Math.floor(i/40)],
+      grossPnlUsd: gross, estimatedCostsUsd: 0.1, netPnlUsd: gross-0.1,
+    };
+  });
+  const fragilityAuditInput = { trades };
+  const fragilityAuditReport = auditStrategyFragility(trades);
+  const input = {
+    candidateId: 'ema-v2', strategyVersion: '2.0', strategySourceSha256: 'a'.repeat(64),
+    runner: { id: 'runner-a', version: '1.0', buildSha256: 'b'.repeat(64) },
+    dataset: { venue: 'binance', symbols: ['BTCUSDT'], timeframe: '1h',
+      start: '2026-01-01T00:00:00Z', end: '2026-04-01T00:00:00Z',
+      candleCount: 2160, datasetSha256: 'c'.repeat(64) },
+    report: { candidateEvidence, independentArtifacts: { fragilityAuditInput, fragilityAuditReport } },
+  };
+  const record = createResearchEvidenceEnvelope(input, '2026-04-02T00:00:00Z');
+  const result = evaluateStoredResearchEvidence(record, expected);
+  assert.equal(result.fragilityAudit?.tradeCount,120);
+  assert.equal(result.fragilityAudit?.regimeCount,3);
+  assert.equal(result.evaluation.eligibleForHumanReview,false);
 });

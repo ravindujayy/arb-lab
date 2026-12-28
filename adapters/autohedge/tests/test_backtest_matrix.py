@@ -42,6 +42,7 @@ class BacktestMatrixTests(unittest.TestCase):
             "benchmarks": {"buy_and_hold_return_percent": 0.2},
             "cost_model": {"fee_rate_per_side": 0.001},
             "trades": [],
+            "equity_curve": [{"timestamp": 0.0, "equity": 10000.0}, {"timestamp": 60000.0, "equity": 10010.0}, {"timestamp": 120000.0, "equity": 10005.0}],
         }
         result = run_matrix(["BTCUSDT", "ETHUSDT"], ["1h", "4h"], limit=500)
         self.assertEqual(result["summary"]["requested_markets"], 4)

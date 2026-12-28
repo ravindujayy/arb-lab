@@ -186,3 +186,12 @@ def test_health_fails_closed_when_api_key_is_unconfigured(monkeypatch):
     monkeypatch.setattr(quant_app, "API_KEY", "")
     response = TestClient(quant_app.app, headers={"Authorization": "Bearer test-key"}).get("/health")
     assert response.status_code == 503
+
+
+def test_pairs_trade_returns_compound_sequentially():
+    # Two consecutive +10% periods produce +21%, not an additive +20%.
+    compounded = quant_app._compound_trade_return(0.10, 0.10)
+    assert abs(compounded - 0.21) < 1e-12
+    # The exit cost is applied to the compounded position return as another period.
+    after_exit_cost = quant_app._compound_trade_return(compounded, -0.01)
+    assert abs(after_exit_cost - 0.2079) < 1e-12

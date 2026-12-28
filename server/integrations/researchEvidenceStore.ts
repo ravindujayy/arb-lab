@@ -48,6 +48,26 @@ export function authenticateResearchRunner(
   return safeEqual(authorization.slice(7), configured);
 }
 
+export type ResearchEvidenceAccessResult =
+  | { authorized: true }
+  | { authorized: false; reason: 'authentication_failed' | 'not_configured' };
+
+/** Shared fail-closed authorization check for evidence read/list/evaluate routes. */
+export function authorizeResearchEvidenceAccess(
+  authorization: string | undefined,
+  runnerId: string,
+  rawKeys: string | undefined,
+): ResearchEvidenceAccessResult {
+  try {
+    const keys = parseResearchRunnerKeys(rawKeys);
+    return authenticateResearchRunner(authorization, runnerId, keys)
+      ? { authorized: true }
+      : { authorized: false, reason: 'authentication_failed' };
+  } catch {
+    return { authorized: false, reason: 'not_configured' };
+  }
+}
+
 export class ResearchEvidenceStore {
   constructor(private readonly directory = DEFAULT_STORE_DIR) {}
 

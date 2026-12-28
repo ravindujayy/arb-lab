@@ -121,7 +121,7 @@ async def backtest(request: BacktestRequest):
             if not job_id:
                 raise HTTPException(502, "Vibe-Trading did not return a research job ID.")
 
-            deadline = asyncio.get_running_loop().time() + 600
+            deadline = asyncio.get_running_loop().time() + 210
             state: dict[str, Any] = {}
             while asyncio.get_running_loop().time() < deadline:
                 response = await client.get(
@@ -134,7 +134,7 @@ async def backtest(request: BacktestRequest):
                     break
                 await asyncio.sleep(2)
             else:
-                raise HTTPException(504, "Vibe-Trading research job exceeded the 10-minute adapter wait limit.")
+                raise HTTPException(504, "Vibe-Trading research job exceeded the 3.5-minute adapter wait limit.")
 
             if str(state.get("status", "")).lower() != "completed":
                 raise HTTPException(

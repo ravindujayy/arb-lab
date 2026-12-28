@@ -1,10 +1,10 @@
 import type { StrategyCandidateEvidence } from './strategyEvaluation.ts';
+import type { WalkForwardReport } from './walkForwardValidation.ts';
 
 export interface ResearchValidationAttestation {
   /** Must be backed by a separately retained validation report. */
   costsIncluded: boolean;
   outOfSamplePassed: boolean;
-  walkForwardPassed: boolean;
   adverseCostStressPassed: boolean;
   paperValidated: boolean;
   noLookaheadVerified: boolean;
@@ -38,6 +38,7 @@ function makeEvidence(
   identity: CandidateIdentity,
   metrics: Record<string, unknown>,
   attestation: ResearchValidationAttestation,
+  walkForwardPassed: boolean,
   mapping: { trades: string; netReturnPct: string; drawdownPct: string; sharpe: string; profitFactor?: string },
 ): StrategyCandidateEvidence {
   const evidence: StrategyCandidateEvidence = {
@@ -51,6 +52,7 @@ function makeEvidence(
     maxDrawdownFraction: finiteMetric(metrics, mapping.drawdownPct) / 100,
     sharpeRatio: finiteMetric(metrics, mapping.sharpe),
     ...attestation,
+    walkForwardPassed,
   };
   if (mapping.profitFactor) {
     const value = metrics[mapping.profitFactor];
@@ -64,17 +66,36 @@ function makeEvidence(
   return evidence;
 }
 
+
+function verifiedWalkForward(report: WalkForwardReport, identity: CandidateIdentity): boolean {
+  if (!report || report.mode !== 'CHRONOLOGICAL_WALK_FORWARD_RESEARCH_ONLY' ||
+      report.executionAllowed !== false || report.eligibleForHumanReview !== true ||
+      report.candidateId !== identity.candidateId || report.strategyVersion !== identity.strategyVersion ||
+      !Number.isInteger(report.foldCount) || report.foldCount < 3 ||
+      !Number.isInteger(report.totalTestTrades) || report.totalTestTrades < 1 ||
+      !Number.isFinite(report.totalTestDays) || report.totalTestDays !== identity.testDays ||
+      !Array.isArray(report.foldResults) || report.foldResults.length !== report.foldCount ||
+      report.foldResults.some((fold) => fold.passed !== true || fold.tradeCount < 1 ||
+        !Number.isFinite(fold.netReturnFraction) || !Number.isFinite(fold.maxDrawdownFraction)) ||
+      !Number.isFinite(report.meanFoldNetReturnFraction) || report.meanFoldNetReturnFraction! <= 0) {
+    throw new Error('A passing walk-forward report for the same candidate/version and test duration is required.');
+  }
+  return true;
+}
+
 /** Maps the rolling OLS pairs backtest into the common candidate evidence contract. */
 export function adaptPairsBacktest(
   report: NormalizedResearchReport,
   identity: CandidateIdentity,
   attestation: ResearchValidationAttestation,
+  walkForwardReport: WalkForwardReport,
 ): StrategyCandidateEvidence {
+  const walkForwardPassed = verifiedWalkForward(walkForwardReport, identity);
   if (report.mode !== 'BACKTEST_RESEARCH_ONLY' || report.executionAllowed !== false) {
     throw new Error('Expected a research-only pairs backtest report.');
   }
   const metrics = report.metrics ?? {};
-  return makeEvidence('quant-stack-pairs', identity, metrics, attestation, {
+  return makeEvidence('quant-stack-pairs', identity, metrics, attestation, walkForwardPassed, {
     trades: 'completedTrades',
     netReturnPct: 'netReturnPct',
     drawdownPct: 'maxDrawdownPct',
@@ -90,7 +111,9 @@ export function adaptFreqtradeReport(
   identity: CandidateIdentity,
   attestation: ResearchValidationAttestation,
   supplemental: { sharpeRatio: number },
+  walkForwardReport: WalkForwardReport,
 ): StrategyCandidateEvidence {
+  const walkForwardPassed = verifiedWalkForward(walkForwardReport, identity);
   if (report.mode !== 'FREQTRADE_REPORT_RESEARCH_ONLY' || report.executionAllowed !== false) {
     throw new Error('Expected a research-only Freqtrade report.');
   }
@@ -101,7 +124,7 @@ export function adaptFreqtradeReport(
   return makeEvidence('freqtrade', identity, {
     ...metrics,
     sharpeRatio: supplemental.sharpeRatio,
-  }, attestation, {
+  }, attestation, walkForwardPassed, {
     trades: 'totalTrades',
     netReturnPct: 'netProfitPct',
     drawdownPct: 'maxDrawdownPct',
@@ -115,13 +138,15 @@ export function adaptHowtraderStatistics(
   report: NormalizedResearchReport,
   identity: Omit<CandidateIdentity, 'testDays'>,
   attestation: ResearchValidationAttestation,
+  walkForwardReport: WalkForwardReport,
 ): StrategyCandidateEvidence {
+  const testDays = finiteMetric(report.metrics ?? {}, 'totalDays');
+  const walkForwardPassed = verifiedWalkForward(walkForwardReport, { ...identity, testDays });
   if (report.mode !== 'HOWTRADER_STATISTICS_RESEARCH_ONLY' || report.executionAllowed !== false) {
     throw new Error('Expected research-only Howtrader statistics.');
   }
   const metrics = report.metrics ?? {};
-  const testDays = finiteMetric(metrics, 'totalDays');
-  return makeEvidence('howtrader', { ...identity, testDays }, metrics, attestation, {
+  return makeEvidence('howtrader', { ...identity, testDays }, metrics, attestation, walkForwardPassed, {
     trades: 'totalTrades',
     netReturnPct: 'netReturnPct',
     drawdownPct: 'maxDrawdownPct',

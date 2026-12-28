@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   authenticateResearchRunner,
+  authorizeResearchEvidenceAccess,
   parseResearchRunnerKeys,
   ResearchEvidenceStore,
 } from '../server/integrations/researchEvidenceStore.ts';
@@ -58,4 +59,27 @@ test('store rejects invalid record identifiers and bounded list limits', () => {
     assert.equal(store.get('../bad'), null);
     assert.throws(() => store.list(101));
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('evidence read/list/evaluate authorization fails closed and accepts only registered runner credentials', () => {
+  const secret = 'r'.repeat(40);
+  const rawKeys = JSON.stringify({ 'runner-a': secret });
+  assert.deepEqual(authorizeResearchEvidenceAccess(undefined, 'runner-a', rawKeys), {
+    authorized: false, reason: 'authentication_failed',
+  });
+  assert.deepEqual(authorizeResearchEvidenceAccess('Bearer wrong', 'runner-a', rawKeys), {
+    authorized: false, reason: 'authentication_failed',
+  });
+  assert.deepEqual(authorizeResearchEvidenceAccess('Bearer ' + secret, 'runner-b', rawKeys), {
+    authorized: false, reason: 'authentication_failed',
+  });
+  assert.deepEqual(authorizeResearchEvidenceAccess('Bearer ' + secret, 'runner-a', undefined), {
+    authorized: false, reason: 'authentication_failed',
+  });
+  assert.deepEqual(authorizeResearchEvidenceAccess('Bearer ' + secret, 'runner-a', '{broken'), {
+    authorized: false, reason: 'not_configured',
+  });
+  assert.deepEqual(authorizeResearchEvidenceAccess('Bearer ' + secret, 'runner-a', rawKeys), {
+    authorized: true,
+  });
 });

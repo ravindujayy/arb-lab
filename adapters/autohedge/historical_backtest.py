@@ -136,7 +136,7 @@ def fetch_binance_spot_bars(
     if not 3 <= limit <= 1000:
         raise BacktestError("limit must be between 3 and 1000")
 
-    base_url = "https://api.binance.com"
+    base_url = "https://data-api.binance.vision"
     try:
         with httpx.Client(timeout=timeout_seconds) as client:
             info = client.get(
@@ -216,7 +216,7 @@ def fetch_binance_spot_history(
     if not 3 <= int(max_candles) <= 100_000:
         raise BacktestError("max_candles must be between 3 and 100000")
 
-    base_url = "https://api.binance.com"
+    base_url = "https://data-api.binance.vision"
     completed: list[dict[str, Any]] = []
     cursor = start_time_ms
     end = int(end_time_ms) if end_time_ms is not None else int(time.time() * 1000)

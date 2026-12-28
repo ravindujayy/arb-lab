@@ -129,3 +129,20 @@ def test_pairs_backtest_rejects_misaligned_price_series():
         },
     )
     assert response.status_code == 422
+
+
+
+def test_health_rejects_missing_credentials():
+    response = TestClient(quant_app.app).get("/health")
+    assert response.status_code == 401
+
+
+def test_health_rejects_invalid_bearer_token():
+    response = TestClient(quant_app.app, headers={"Authorization": "Bearer wrong-key"}).get("/health")
+    assert response.status_code == 401
+
+
+def test_health_fails_closed_when_api_key_is_unconfigured(monkeypatch):
+    monkeypatch.setattr(quant_app, "API_KEY", "")
+    response = TestClient(quant_app.app, headers={"Authorization": "Bearer test-key"}).get("/health")
+    assert response.status_code == 503

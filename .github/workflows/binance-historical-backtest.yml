@@ -10,6 +10,7 @@ on:
       - "adapters/autohedge/cost_sensitivity.py"
       - "adapters/autohedge/parameter_sensitivity.py"
       - "adapters/autohedge/trade_diagnostics.py"
+      - "adapters/autohedge/statistical_validation.py"
       - "adapters/autohedge/historical_backtest.py"
       - "adapters/autohedge/ema_trend_strategy.py"
       - "adapters/autohedge/research_strategies.py"
@@ -19,6 +20,7 @@ on:
       - "adapters/autohedge/tests/test_cost_sensitivity.py"
       - "adapters/autohedge/tests/test_parameter_sensitivity.py"
       - "adapters/autohedge/tests/test_trade_diagnostics.py"
+      - "adapters/autohedge/tests/test_statistical_validation.py"
       - "adapters/autohedge/BACKTEST_MATRIX.md"
       - ".github/workflows/binance-historical-backtest.yml"
   workflow_dispatch:

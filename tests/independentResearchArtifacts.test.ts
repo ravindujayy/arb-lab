@@ -58,3 +58,20 @@ test('does not verify paper attribution for a different candidate version',()=>{
   const result=verifyIndependentResearchArtifacts(fixtures(),{candidateId:'alpha',strategyVersion:'2.0'});
   assert.equal(result.candidatePaperAttributionVerified,false);
 });
+
+test('rejects paper evidence snapshots that are not explicitly PAPER mode',()=>{
+  const f=fixtures();
+  f.paperLedgerSnapshot.execution='LIVE';
+  assert.throws(()=>verifyIndependentResearchArtifacts(f,identity),/PAPER-mode/);
+});
+test('does not verify paper attribution when the ledger history is capped',()=>{
+  const f=fixtures();
+  f.paperLedgerSnapshot.trades=Array.from({length:2000},(_,i)=>({
+    id:'row'+i,source:'alpha',symbol:'ETHUSDT',side:'BUY' as const,quantity:1,price:100,
+    notionalUsd:100,feeUsd:0.1,realizedPnlUsd:0,reason:'test',
+    timestamp:'2026-01-01T00:00:00Z',strategyId:'alpha',strategyVersion:'1.0',timeframe:'1h',
+  }));
+  f.paperValidationReport=collectFrameworkPaperEvidence(f.paperLedgerSnapshot,'2026-01-10T00:00:00Z');
+  const result=verifyIndependentResearchArtifacts(f,identity);
+  assert.equal(result.candidatePaperAttributionVerified,false);
+});

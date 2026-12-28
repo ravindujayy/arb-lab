@@ -20,3 +20,7 @@ jobs:
       - run: npm install --legacy-peer-deps
       - run: npm run test:framework-gate
       - run: npm run lint
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile adapters/vibe-trading/adapter.py

@@ -18,6 +18,12 @@ import { buildScalpProfitabilityReport } from './server/ai/adaptive/scalpProfita
 import type { ScalpInterval } from './src/scalpTypes.ts';
 import { validateStrategyConfig } from './server/ai/strategyEngine.ts';
 import {
+  getAcceptedFrameworkSignals,
+  getFrameworkIntegrationStatus,
+  getBinanceSpotUsdtSymbols,
+  intakeFrameworkSignal,
+} from './server/integrations/frameworkIntake.ts';
+import {
   askResearchAssistant,
   generateStrategyFromPrompt,
   isGeminiConfigured,
@@ -127,6 +133,45 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
+  });
+
+  // Research-framework signal intake is isolated from every existing paper ledger.
+  app.get('/api/integrations/frameworks/status', (_req: Request, res: Response) => {
+    res.json(getFrameworkIntegrationStatus());
+  });
+
+  app.get('/api/integrations/frameworks/symbols', async (_req: Request, res: Response) => {
+    try {
+      const symbols = await getBinanceSpotUsdtSymbols();
+      res.json({ source: 'binance_spot_exchange_info', quoteAsset: 'USDT', count: symbols.size, symbols: [...symbols].sort() });
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : String(err),
+        failClosed: true,
+      });
+    }
+  });
+
+  app.get('/api/integrations/frameworks/signals', (_req: Request, res: Response) => {
+    res.json({ mode: 'PAPER_ONLY', signals: getAcceptedFrameworkSignals() });
+  });
+
+  app.post('/api/integrations/frameworks/signals', async (req: Request, res: Response) => {
+    try {
+      const result = await intakeFrameworkSignal(req.body);
+      if (!result.accepted) {
+        res.status(422).json({ ok: false, mode: 'PAPER_ONLY', rejection: result });
+        return;
+      }
+      // Accepted signals are recorded for review only; this endpoint never creates an order.
+      res.status(202).json({ ok: true, mode: 'PAPER_ONLY', orderSubmitted: false, result });
+    } catch (err) {
+      res.status(503).json({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        failClosed: true,
+      });
+    }
   });
 
   // Reports only non-secret configuration diagnostics; never exposes the URL or API key.

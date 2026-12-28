@@ -24,7 +24,6 @@ test('accepts a fresh, closed, contiguous candle series', () => {
 test('rejects stale data and future/unclosed candles', () => {
   const rows = candles();
   rows[rows.length - 1].closed = false;
-  rows[rows.length - 1].closeTime -= 10 * 60_000;
   const report = auditMarketDataIntegrity(rows, '1m', now - 10_000_000, now);
   assert.equal(report.accepted, false);
   assert.ok(report.rejectionReasons.some((x) => x.includes('stale')));

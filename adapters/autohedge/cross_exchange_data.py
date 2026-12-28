@@ -123,9 +123,12 @@ def analyze_cross_exchange_quotes(
     *,
     max_spread_bps: float = 50.0,
     max_price_deviation_bps: float = 100.0,
+    max_quote_age_seconds: float = 120.0,
+    now_ms: int | None = None,
 ) -> dict:
-    if max_spread_bps <= 0 or max_price_deviation_bps <= 0:
+    if max_spread_bps <= 0 or max_price_deviation_bps <= 0 or max_quote_age_seconds <= 0:
         raise ValueError("Quality thresholds must be positive")
+    evaluation_time = int(time.time() * 1000) if now_ms is None else int(now_ms)
     venues = [str(q["exchange"]) for q in quotes]
     if len(set(venues)) != len(venues):
         raise CrossExchangeDataError("Duplicate exchange quote")
@@ -136,6 +139,10 @@ def analyze_cross_exchange_quotes(
         mid = _positive(quote["mid"], "mid price")
         deviation = abs(mid / median_mid - 1.0) * 10_000.0 if median_mid else None
         reasons = []
+        source_time = quote.get("source_timestamp_ms")
+        age_seconds = (evaluation_time - int(source_time)) / 1000.0 if source_time is not None else None
+        if age_seconds is not None and (age_seconds < 0 or age_seconds > max_quote_age_seconds):
+            reasons.append("stale_quote")
         if float(quote["spread_bps"]) > max_spread_bps:
             reasons.append("wide_spread")
         if deviation is not None and deviation > max_price_deviation_bps:
@@ -143,6 +150,7 @@ def analyze_cross_exchange_quotes(
         checked.append({
             **quote,
             "deviation_from_cross_exchange_median_bps": round(deviation, 4) if deviation is not None else None,
+            "source_age_seconds": round(age_seconds, 3) if age_seconds is not None else None,
             "quality_status": "flagged" if reasons else "within_thresholds",
             "quality_reasons": reasons,
         })
@@ -161,6 +169,7 @@ def analyze_cross_exchange_quotes(
         "thresholds": {
             "max_spread_bps": max_spread_bps,
             "max_price_deviation_bps": max_price_deviation_bps,
+            "max_quote_age_seconds": max_quote_age_seconds,
         },
         "limitations": [
             "This is a point-in-time public quote comparison, not executable arbitrage.",

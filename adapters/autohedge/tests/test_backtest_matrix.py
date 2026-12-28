@@ -16,9 +16,10 @@ class BacktestMatrixTests(unittest.TestCase):
     @patch("adapters.autohedge.backtest_matrix.generate_donchian_breakout_signals")
     @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
     @patch("adapters.autohedge.backtest_matrix.run_backtest")
+    @patch("adapters.autohedge.backtest_matrix.analyze_portfolio_curves")
     @patch("adapters.autohedge.backtest_matrix.run_statistical_validation")
     @patch("adapters.autohedge.backtest_matrix.run_trade_diagnostics")
-    def test_runs_each_market_and_preserves_period_aligned_metrics(self, statistical, diagnostics, backtest, ema_signals, donchian_signals, rsi_signals, macd_signals, bollinger_signals, fetch, walk_forward, cost_sensitivity, parameter_sensitivity):
+    def test_runs_each_market_and_preserves_period_aligned_metrics(self, portfolio, statistical, diagnostics, backtest, ema_signals, donchian_signals, rsi_signals, macd_signals, bollinger_signals, fetch, walk_forward, cost_sensitivity, parameter_sensitivity):
         bars = [
             SimpleNamespace(open_time=i * 60_000, open=100.0 + i, close=101.0 + i)
             for i in range(10)
@@ -34,6 +35,7 @@ class BacktestMatrixTests(unittest.TestCase):
         parameter_sensitivity.return_value = {"status": "success", "strategies": {}}
         diagnostics.return_value = {"overall": {"trade_count": 0}, "by_entry_regime": {}, "not_live_trading": True}
         statistical.return_value = {"status": "insufficient_sample", "sample_size": 0, "p_value_two_sided_approx": None, "positive_expectancy_screen": False, "not_live_trading": True}
+        portfolio.return_value = {"status": "descriptive_only", "not_live_trading": True}
         backtest.return_value = {
             "metrics": {"net_return_percent": 1.0, "max_drawdown_percent": 2.0, "trade_count": 3},
             "out_of_sample": {"net_return_percent": 0.5, "max_drawdown_percent": 1.0, "trade_count": 1},
@@ -51,6 +53,9 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(parameter_sensitivity.call_count, 4)
         self.assertEqual(diagnostics.call_count, 40)
         self.assertEqual(statistical.call_count, 20)
+        self.assertEqual(portfolio.call_count, 10)
+        self.assertIn("portfolio_risk_by_interval_strategy", result)
+        self.assertEqual(result["portfolio_risk_by_interval_strategy"]["1h"]["ema_trend"]["status"], "descriptive_only")
         self.assertEqual(result["results"][0]["parameter_sensitivity"]["status"], "success")
         self.assertIn("trade_diagnostics", result["results"][0]["strategy_comparison"]["ema_trend"])
         self.assertIn("statistical_validation", result["results"][0]["strategy_comparison"]["ema_trend"])

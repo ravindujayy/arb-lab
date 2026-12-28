@@ -1,4 +1,45 @@
-import type { AdaptiveEnsembleConfig } from '../../../src/adaptiveTypes.ts';
+import type { AdaptiveEnsembleConfig, AdaptiveRiskConfig } from '../../../src/adaptiveTypes.ts';
+
+const HARD_RISK_CEILINGS = {
+  riskPerTradePct: 0.9,
+  maxTotalExposurePct: 60,
+  maxPositionPct: 22,
+  maxConcurrentPositions: 3,
+  dailyLossLimitPct: 3,
+  maxDrawdownPct: 12,
+  maxCorrelationExposure: 2,
+  volatilityThrottleHighPct: 80,
+  volatilityFreezePct: 7.5,
+} as const;
+
+/** Fail closed: invalid/non-finite risk values fall back to defaults; valid values can only be tightened. */
+export function sanitizeAdaptiveRiskConfig(
+  candidate: Partial<AdaptiveRiskConfig> | null | undefined,
+  defaults: AdaptiveRiskConfig = createDefaultAdaptiveConfig().risk
+): AdaptiveRiskConfig {
+  const bounded = (key: keyof typeof HARD_RISK_CEILINGS, min: number): number => {
+    const value = candidate?.[key];
+    const fallback = defaults[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+    return Math.max(min, Math.min(HARD_RISK_CEILINGS[key], value));
+  };
+  const integerBounded = (key: 'maxConcurrentPositions' | 'maxCorrelationExposure', min: number): number =>
+    Math.floor(bounded(key, min));
+  return {
+    riskPerTradePct: bounded('riskPerTradePct', 0.01),
+    maxTotalExposurePct: bounded('maxTotalExposurePct', 1),
+    maxPositionPct: bounded('maxPositionPct', 1),
+    maxConcurrentPositions: integerBounded('maxConcurrentPositions', 1),
+    dailyLossLimitPct: bounded('dailyLossLimitPct', 0.1),
+    maxDrawdownPct: bounded('maxDrawdownPct', 0.1),
+    maxCorrelationExposure: integerBounded('maxCorrelationExposure', 1),
+    trailingStopEnabled: typeof candidate?.trailingStopEnabled === 'boolean'
+      ? candidate.trailingStopEnabled
+      : defaults.trailingStopEnabled,
+    volatilityThrottleHighPct: bounded('volatilityThrottleHighPct', 1),
+    volatilityFreezePct: bounded('volatilityFreezePct', 0.1),
+  };
+}
 
 export function createDefaultAdaptiveConfig(
   overrides: Partial<AdaptiveEnsembleConfig> = {}

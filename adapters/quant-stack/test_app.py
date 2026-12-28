@@ -84,6 +84,31 @@ def test_portfolio_optimizer_rejects_misaligned_returns():
     assert response.status_code == 422
 
 
+def test_portfolio_optimizer_accepts_maximum_return_history(monkeypatch):
+    monkeypatch.setattr(
+        quant_app,
+        "_optimize_portfolio",
+        lambda req: {
+            "ok": True,
+            "mode": "RESEARCH_ALLOCATION_ONLY",
+            "executionAllowed": False,
+            "weights": {"BTC": 0.5, "ETH": 0.5},
+        },
+    )
+    response = client.post(
+        "/v1/portfolio/optimize",
+        json={
+            "returns": {
+                "BTC": [0.001] * 5000,
+                "ETH": [0.002] * 5000,
+            },
+            "minimum_observations": 5000,
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["executionAllowed"] is False
+
+
 def test_portfolio_optimizer_rejects_oversized_return_history():
     response = client.post(
         "/v1/portfolio/optimize",

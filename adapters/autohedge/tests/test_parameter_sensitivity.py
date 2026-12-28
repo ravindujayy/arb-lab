@@ -25,11 +25,11 @@ class ParameterSensitivityTests(unittest.TestCase):
         result = run_parameter_sensitivity(bars, split)
 
         self.assertEqual(result["status"], "success")
-        self.assertEqual(result["method"], "three_predeclared_nearby_profiles_same_chronological_holdout")
+        self.assertEqual(result["method"], "four_strategy_three_predeclared_profiles_same_chronological_holdout")
         self.assertEqual(result["holdout_first_candle_open_time_ms"], bars[split]["open_time"])
         self.assertEqual(result["holdout_last_candle_open_time_ms"], bars[-1]["open_time"])
         self.assertEqual(set(result["strategies"]), {
-            "ema_trend", "donchian_breakout", "rsi_mean_reversion"
+            "ema_trend", "donchian_breakout", "rsi_mean_reversion", "macd_momentum"
         })
         for strategy in result["strategies"].values():
             self.assertEqual(strategy["variant_count"], 3)

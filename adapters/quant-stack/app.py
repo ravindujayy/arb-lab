@@ -138,6 +138,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     fee_rate = (req.fee_bps + req.slippage_bps) / 10_000.0
     borrow_daily = req.borrow_bps_per_day / 10_000.0
     position = 0
+    previous_hedge_weight = 0.5
     equity = 1.0
     peak = 1.0
     max_drawdown = 0.0
@@ -184,9 +185,16 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             hedge_weight = 1.0 / (1.0 + abs(float(beta)))
             beta_samples.append(float(beta))
 
-        delta = desired_position - position
-        turnover_cost = abs(delta) * fee_rate
         short_weight = 1.0 - hedge_weight
+        # Charge turnover on both legs, including rebalancing when the rolling
+        # hedge ratio changes while the pair remains open. Position flips and
+        # exits are naturally captured by the change in signed leg weights.
+        previous_short_weight = 1.0 - previous_hedge_weight
+        turnover_fraction = (
+            abs(desired_position * hedge_weight - position * previous_hedge_weight)
+            + abs(-desired_position * short_weight + position * previous_short_weight)
+        )
+        turnover_cost = turnover_fraction * fee_rate
         short_leg_weight = short_weight if desired_position > 0 else hedge_weight
         borrow_cost = (short_leg_weight * borrow_daily * interval_hours / 24.0) if desired_position != 0 else 0.0
         next_return_a = float(np.expm1(a[i + 1] - a[i]))
@@ -218,6 +226,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         max_drawdown = max(max_drawdown, drawdown)
         equity_curve.append(equity)
         position = desired_position
+        previous_hedge_weight = hedge_weight
 
     returns_array = np.asarray(period_returns, dtype=float)
     if len(returns_array) < 30:

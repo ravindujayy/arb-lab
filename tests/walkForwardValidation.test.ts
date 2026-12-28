@@ -36,7 +36,7 @@ test('validates three chronological untouched test windows after stressed costs'
   assert.ok((report.meanFoldNetReturnFraction ?? 0) > 0);
 });
 test('rejects overlapping or non-chronological test windows', () => {
-  const invalid = [folds[0], { ...folds[1], trainEnd: '2025-02-20T00:00:00Z', testStart: '2025-02-20T00:00:00Z' }, folds[2]];
+  const invalid = [folds[0], { ...folds[1], trainEnd: '2025-02-20T00:00:00Z', testStart: '2025-02-20T00:00:00Z', testEnd: '2025-03-15T00:00:00Z' }, folds[2]];
   assert.throws(() => validateWalkForward(invalid, [], assumptions, 10_000), /chronological and non-overlapping/);
 });
 test('rejects trades outside all test windows instead of silently counting them', () => {

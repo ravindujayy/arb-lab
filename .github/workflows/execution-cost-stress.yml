@@ -4,10 +4,22 @@ on:
   push:
     branches:
       - integration/nine-quant-repositories-paper
+    paths:
+      - 'server/integrations/executionCostStress.ts'
+      - 'tests/executionCostStress.test.ts'
+      - '.github/workflows/execution-cost-stress.yml'
   pull_request:
     branches:
       - main
       - integration/three-frameworks-paper
+    paths:
+      - 'server/integrations/executionCostStress.ts'
+      - 'tests/executionCostStress.test.ts'
+      - '.github/workflows/execution-cost-stress.yml'
+
+concurrency:
+  group: execution-cost-stress-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   execution-cost-stress:

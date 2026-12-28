@@ -44,6 +44,12 @@ class ResearchStrategyTests(unittest.TestCase):
         self.assertTrue(set(signals).issubset({"LONG", "FLAT", "HOLD"}))
         self.assertTrue(all(value == "HOLD" for value in signals[:199]))
 
+    def test_macd_signals_are_prefix_invariant(self):
+        bars = make_bars(260)
+        full = generate_macd_momentum_signals(bars)
+        prefix = generate_macd_momentum_signals(bars[:240])
+        self.assertEqual(prefix, full[:240])
+
     def test_macd_rejects_invalid_period_order(self):
         with self.assertRaises(ValueError):
             generate_macd_momentum_signals(make_bars(260), fast_period=26, slow_period=12)

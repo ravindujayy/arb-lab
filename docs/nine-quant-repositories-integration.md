@@ -199,3 +199,10 @@ For hosted deployments, configure this variable to an explicitly mounted persist
 Keep the volume private to the server process, restrict filesystem permissions, and include the evidence directory in a tested backup/restore procedure. Do not expose it as static web content. Evidence read/list/evaluate routes require the configured research-runner authentication and fail closed when credentials are absent.
 
 The stored-evidence evaluation path now also recomputes an optional `independentArtifacts.fragilityAuditInput` bundle and compares it with the supplied summary. Missing, malformed or mismatched fragility evidence is reported as a rejection reason; the audit does not independently authenticate the underlying trades or regime labels. The evaluator continues to force human-review eligibility and execution permission to false.
+
+
+### Market-data integrity gate
+
+A standalone diagnostic is implemented in `server/integrations/marketDataIntegrity.ts`. It checks OHLCV shape and price consistency, duplicate and out-of-order timestamps, missing intervals, unfinished/future candles, implausible fetch clocks and live-data staleness. Live defaults fail closed on stale, open, duplicated, out-of-order or gapped candles. Historical replay can explicitly set `requireFresh=false` so old test windows are not incorrectly rejected for age; structural checks remain enabled by default.
+
+The report is diagnostic only and always sets `executionAllowed: false`. It is not yet wired into every market-data consumer, so this commit adds a tested integrity primitive rather than claiming all signal paths are protected. A later integration must place it at the shared market-data boundary and preserve completed-candle semantics. It does not create or alter orders, add a second pause manager, or change the Director → Execution-Agent order-generation handoff.

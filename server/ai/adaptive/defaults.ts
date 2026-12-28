@@ -26,18 +26,18 @@ export function sanitizeAdaptiveRiskConfig(
   const integerBounded = (key: 'maxConcurrentPositions' | 'maxCorrelationExposure', min: number): number =>
     Math.floor(bounded(key, min));
   return {
-    riskPerTradePct: bounded('riskPerTradePct', 0.01),
-    maxTotalExposurePct: bounded('maxTotalExposurePct', 1),
-    maxPositionPct: bounded('maxPositionPct', 1),
-    maxConcurrentPositions: integerBounded('maxConcurrentPositions', 1),
-    dailyLossLimitPct: bounded('dailyLossLimitPct', 0.1),
-    maxDrawdownPct: bounded('maxDrawdownPct', 0.1),
-    maxCorrelationExposure: integerBounded('maxCorrelationExposure', 1),
+    riskPerTradePct: bounded('riskPerTradePct', 0),
+    maxTotalExposurePct: bounded('maxTotalExposurePct', 0),
+    maxPositionPct: bounded('maxPositionPct', 0),
+    maxConcurrentPositions: integerBounded('maxConcurrentPositions', 0),
+    dailyLossLimitPct: bounded('dailyLossLimitPct', 0),
+    maxDrawdownPct: bounded('maxDrawdownPct', 0),
+    maxCorrelationExposure: integerBounded('maxCorrelationExposure', 0),
     trailingStopEnabled: typeof candidate?.trailingStopEnabled === 'boolean'
       ? candidate.trailingStopEnabled
       : defaults.trailingStopEnabled,
-    volatilityThrottleHighPct: bounded('volatilityThrottleHighPct', 1),
-    volatilityFreezePct: bounded('volatilityFreezePct', 0.1),
+    volatilityThrottleHighPct: bounded('volatilityThrottleHighPct', 0),
+    volatilityFreezePct: bounded('volatilityFreezePct', 0),
   };
 }
 

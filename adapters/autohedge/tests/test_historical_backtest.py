@@ -62,7 +62,7 @@ class HistoricalBacktestTests(unittest.TestCase):
     def test_out_of_sample_does_not_create_nested_holdouts(self):
         bars = make_bars(100)
         result = run_backtest(bars, ["HOLD"] * len(bars))
-        self.assertIsNone(result["out_of_sample"]["out_of_sample"])
+        self.assertNotIn("out_of_sample", result["out_of_sample"])
 
     def test_bar_objects_receive_the_same_validation_as_dicts(self):
         bars = make_bars(5)

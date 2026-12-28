@@ -136,7 +136,6 @@ def run_matrix(
                     strategy_reports[candidate] = candidate_report
 
                 report = strategy_reports["ema_trend"]
-                signals = generate_ema_trend_signals(bars)
                 walk_forward = strategy_comparison["ema_trend"]["walk_forward"]
                 cost_sensitivity = strategy_comparison["ema_trend"]["cost_sensitivity"]
                 in_sample_report = run_backtest(

@@ -229,6 +229,28 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         position = desired_position
         previous_hedge_weight = hedge_weight
 
+    forced_liquidation_at_end = position != 0
+    if forced_liquidation_at_end:
+        # Close any remaining pair at the final evaluated close so reported
+        # net return and drawdown include the final exit transaction cost.
+        exit_turnover_fraction = (
+            abs(position * previous_hedge_weight)
+            + abs(position * (1.0 - previous_hedge_weight))
+        )
+        exit_cost = exit_turnover_fraction * fee_rate
+        total_cost += exit_cost
+        equity *= max(0.0, 1.0 - exit_cost)
+        active_trade_return = (1.0 + active_trade_return) * (1.0 - exit_cost) - 1.0
+        completed_trades.append(active_trade_return)
+        if active_trade_return > 0:
+            wins += 1
+        period_returns[-1] = (1.0 + period_returns[-1]) * (1.0 - exit_cost) - 1.0
+        peak = max(peak, equity)
+        drawdown = (peak - equity) / peak if peak > 0 else 1.0
+        max_drawdown = max(max_drawdown, drawdown)
+        equity_curve[-1] = equity
+        position = 0
+
     returns_array = np.asarray(period_returns, dtype=float)
     if len(returns_array) < 30:
         raise ValueError("Insufficient out-of-sample bars after warm-up")
@@ -264,6 +286,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "completedTrades": len(completed_trades),
             "entries": trade_count,
             "openPositionAtEnd": position != 0,
+            "forcedLiquidationAtEnd": forced_liquidation_at_end,
             "winRatePct": (wins / len(completed_trades) * 100.0) if completed_trades else 0.0,
             "exposurePct": exposure_periods / len(returns_array) * 100.0,
             "averageHedgeRatio": float(np.mean(beta_samples)) if beta_samples else None,
@@ -275,6 +298,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "A position decided at a candle close is applied to the following candle.",
             "This is a simplified close-to-close model; it does not simulate order-book depth, partial fills, funding changes or exchange outages.",
             "Pairs relationships can break. Validate cointegration/stationarity and walk-forward stability before considering promotion.",
+            "Any position still open at the final evaluated close is forcibly liquidated and its estimated exit cost is included.",
             "No live orders are created and no profitability is guaranteed.",
         ],
     }

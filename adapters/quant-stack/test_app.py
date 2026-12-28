@@ -84,6 +84,20 @@ def test_portfolio_optimizer_rejects_misaligned_returns():
     assert response.status_code == 422
 
 
+def test_portfolio_optimizer_rejects_oversized_return_history():
+    response = client.post(
+        "/v1/portfolio/optimize",
+        json={
+            "returns": {
+                "BTC": [0.001] * 5001,
+                "ETH": [0.002] * 5001,
+            },
+        },
+    )
+    assert response.status_code == 422
+    assert "5000" in response.json()["detail"]
+
+
 def test_pairs_backtest_is_research_only_and_accounts_for_costs():
     import numpy as np
 

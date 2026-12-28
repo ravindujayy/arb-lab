@@ -40,6 +40,8 @@ class TradeDiagnosticsTests(unittest.TestCase):
 
     def test_trade_is_attributed_to_previous_completed_bar(self):
         bars = make_bars()
+        bars[34]["high"] = 500.0
+        bars[34]["low"] = 1.0
         trades = [{
             "entry_time": bars[30]["open_time"],
             "exit_time": bars[34]["open_time"],
@@ -53,6 +55,8 @@ class TradeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(trade["entry_regime_timestamp"], bars[29]["open_time"])
         self.assertEqual(trade["holding_bars"], 5)
         self.assertGreaterEqual(trade["mfe_percent"], trade["mae_percent"])
+        self.assertLess(trade["mfe_percent"], 100.0)
+        self.assertGreater(trade["mae_percent"], -100.0)
         self.assertEqual(report["overall"]["trade_count"], 1)
         self.assertEqual(report["overall"]["sample_warning"], "Small sample: fewer than 30 trades.")
         self.assertEqual(report["by_exit_reason"]["take_profit"]["trade_count"], 1)

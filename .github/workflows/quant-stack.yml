@@ -16,8 +16,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: quant-stack-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep push and pull-request validation runs independent; a new event must
+  # not cancel the other event's adapter test run for the same branch.
+  group: quant-stack-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   quant-stack:

@@ -30,6 +30,7 @@ uvicorn app:app --host 127.0.0.1 --port 8080
 - `GET /health`
 - `POST /v1/market/snapshot` — public OHLCV via CCXT; the still-forming candle is excluded.
 - `POST /v1/portfolio/optimize` — Riskfolio-Lib historical CVaR minimisation from aligned return series.
+- `POST /v1/strategies/pairs-backtest` — rolling OLS/z-score pairs research with fee, slippage and borrow-cost assumptions; uses prior bars for each decision and next-bar returns.
 
 All endpoints report `executionAllowed: false`. The market-data client is instantiated without credentials and does not submit orders.
 
@@ -46,4 +47,4 @@ HTTP is accepted only for loopback development. Do not expose this service publi
 
 This service is not a claim that the other upstream repositories are installed. Freqtrade and Howtrader require isolated strategy/backtest runners; StockSharp is a separate .NET runtime; the Quant Trading repository supplies candidate strategy implementations; EliteQuant, Quant-Developers-Resources and Sunday Quant Scientist are research/knowledge sources. Their work should be admitted through the same evidence, cost, walk-forward and risk gates rather than importing multiple competing order managers into Arb Lab.
 
-No profitability or drawdown improvement is claimed until reproducible, out-of-sample and PAPER results are measured inside Arb Lab.
+The pairs endpoint is a research baseline, not a cointegration test or a complete execution simulator. Add stationarity/half-life tests and multi-window walk-forward validation before any promotion. No profitability or drawdown improvement is claimed until reproducible, out-of-sample and PAPER results are measured inside Arb Lab.

@@ -61,11 +61,11 @@ function endpoint(base: URL, path: string): URL {
   return new URL(`${root}${path}`);
 }
 
-async function callAdapter<T>(source: FrameworkSource, path: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
+async function callAdapter<T>(source: FrameworkSource, path: string, method: 'GET' | 'POST', body?: unknown, timeoutMs = 30_000): Promise<T> {
   const base = configuredUrl(source);
   if (!base) throw new Error(`${source} adapter is not configured. Set ${CONFIG[source].urlEnv} in server secrets.`);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const apiKey = process.env[CONFIG[source].keyEnv]?.trim();
     const response = await fetch(endpoint(base, path), {
@@ -132,5 +132,5 @@ export async function requestFrameworkBacktest(source: FrameworkSource, request:
     liveOrdersAllowed: false,
     ...(request.nativeAction ? { nativeAction: request.nativeAction } : {}),
     ...(request.nativeRequest ? { nativeRequest: request.nativeRequest } : {}),
-  });
+  }, source === 'vibe-trading' && request.nativeAction ? 240_000 : 30_000);
 }

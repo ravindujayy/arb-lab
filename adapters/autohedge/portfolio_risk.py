@@ -34,13 +34,13 @@ def _drawdown(returns: list[float]) -> float:
     return abs(worst) * 100.0
 
 
-def _portfolio_metrics(returns: list[float]) -> dict:
+def _portfolio_metrics(returns: list[float], periods_per_year: int) -> dict:
     if not returns:
         return {"observations": 0, "net_return_percent": None,
                 "annualized_volatility_percent": None, "max_drawdown_percent": None,
                 "cvar_95_percent": None}
     equity = math.prod(1.0 + value for value in returns)
-    volatility = pstdev(returns) * math.sqrt(365.0) * 100.0
+    volatility = pstdev(returns) * math.sqrt(float(periods_per_year)) * 100.0
     tail_count = max(1, math.ceil(len(returns) * 0.05))
     worst = sorted(returns)[:tail_count]
     cvar = -mean(worst) * 100.0
@@ -57,10 +57,13 @@ def analyze_portfolio_curves(
     equity_curves: dict[str, list[dict]],
     *,
     max_asset_weight: float = 0.40,
+    periods_per_year: int = 365,
 ) -> dict:
     """Compare equal-weight and capped inverse-volatility weights on common dates."""
     if not 0 < max_asset_weight <= 1:
         raise ValueError("max_asset_weight must be in (0, 1]")
+    if not isinstance(periods_per_year, int) or periods_per_year < 1:
+        raise ValueError("periods_per_year must be a positive integer")
     assets = sorted(equity_curves)
     result = {
         "status": "insufficient_history",
@@ -123,11 +126,12 @@ def analyze_portfolio_curves(
         "common_observations": len(common),
         "first_return_timestamp": common[0],
         "last_return_timestamp": common[-1],
-        "equal_weight": _portfolio_metrics(equal_returns),
-        "inverse_volatility_capped": _portfolio_metrics(weighted_returns),
+        "equal_weight": _portfolio_metrics(equal_returns, periods_per_year),
+        "inverse_volatility_capped": _portfolio_metrics(weighted_returns, periods_per_year),
         "weights": {asset: round(weight, 8) for asset, weight in weights.items()},
         "correlation": corr,
         "max_asset_weight": max_asset_weight,
+        "periods_per_year_for_volatility": periods_per_year,
         "weight_estimation_window": "same holdout sample; retrospective descriptive estimate only",
         "warning": "Weights are estimated from the evaluated holdout itself and are not out-of-sample portfolio weights. Do not deploy or select allocation from these figures.",
     })

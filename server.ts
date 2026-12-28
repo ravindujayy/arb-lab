@@ -24,6 +24,11 @@ import {
   intakeFrameworkSignal,
 } from './server/integrations/frameworkIntake.ts';
 import {
+  checkFrameworkAdapter,
+  requestFrameworkBacktest,
+  requestFrameworkSignal,
+} from './server/integrations/frameworkAdapters.ts';
+import {
   askResearchAssistant,
   generateStrategyFromPrompt,
   isGeminiConfigured,
@@ -156,15 +161,96 @@ async function startServer() {
     res.json({ mode: 'PAPER_ONLY', signals: getAcceptedFrameworkSignals() });
   });
 
+  app.get('/api/integrations/frameworks/adapters/health', async (_req: Request, res: Response) => {
+    const sources = ['tradingagents', 'vibe-trading', 'autohedge'] as const;
+    const checks = await Promise.all(sources.map(async (source) => {
+      try { return { source, ...(await checkFrameworkAdapter(source)) }; }
+      catch (err) { return { source, ok: false, error: err instanceof Error ? err.message : String(err) }; }
+    }));
+    res.json({ mode: 'PAPER_ONLY', adapters: checks });
+  });
+
+  app.post('/api/integrations/frameworks/research', async (req: Request, res: Response) => {
+    try {
+      const source = String(req.body?.source || '');
+      const symbol = String(req.body?.symbol || '').trim().toUpperCase();
+      const timeframe = String(req.body?.timeframe || '1h');
+      const lookbackBars = Number(req.body?.lookbackBars ?? 500);
+      const objective = typeof req.body?.objective === 'string' ? req.body.objective.slice(0, 1000) : undefined;
+      if (!['tradingagents', 'vibe-trading', 'autohedge'].includes(source)) {
+        res.status(400).json({ error: 'Unsupported framework source.' }); return;
+      }
+      if (!/^[A-Z0-9]{2,15}USDT$/.test(symbol) || !['1m','3m','5m','15m','1h','4h','1d'].includes(timeframe) || !Number.isInteger(lookbackBars) || lookbackBars < 50 || lookbackBars > 2000) {
+        res.status(400).json({ error: 'Invalid symbol, timeframe or lookbackBars.' }); return;
+      }
+      const symbols = await getBinanceSpotUsdtSymbols();
+      if (!symbols.has(symbol)) {
+        res.status(422).json({ error: `${symbol} is not a currently trading Binance Spot USDT pair.` }); return;
+      }
+      const proposed = await requestFrameworkSignal(source as 'tradingagents' | 'vibe-trading' | 'autohedge', { symbol, timeframe, lookbackBars, objective });
+      const normalized = { ...(proposed as unknown as Record<string, unknown>), source, symbol };
+      const result = await intakeFrameworkSignal(normalized);
+      if (!result.gate.accepted) {
+        res.status(422).json({ ok: false, mode: 'PAPER_ONLY', rejection: result.gate }); return;
+      }
+      res.status(202).json({ ok: true, mode: 'PAPER_ONLY', signal: result.gate.signal, paperExecution: result.paperExecution, orderSubmitted: false });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err instanceof Error ? err.message : String(err), failClosed: true });
+    }
+  });
+
+  app.post('/api/integrations/frameworks/backtest', async (req: Request, res: Response) => {
+    try {
+      const source = String(req.body?.source || '');
+      const symbol = String(req.body?.symbol || '').trim().toUpperCase();
+      const timeframe = String(req.body?.timeframe || '1h');
+      const startTime = String(req.body?.startTime || '');
+      const endTime = String(req.body?.endTime || '');
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim().slice(0, 4000) : '';
+      const initialCapitalUsd = Number(req.body?.initialCapitalUsd ?? 10_000);
+      if (!['tradingagents', 'vibe-trading', 'autohedge'].includes(source) || !/^[A-Z0-9]{2,15}USDT$/.test(symbol) ||
+          !['1m','3m','5m','15m','1h','4h','1d'].includes(timeframe) || !strategy ||
+          !Number.isFinite(Date.parse(startTime)) || !Number.isFinite(Date.parse(endTime)) ||
+          Date.parse(endTime) <= Date.parse(startTime) || !Number.isFinite(initialCapitalUsd) || initialCapitalUsd < 100 || initialCapitalUsd > 1_000_000) {
+        res.status(400).json({ error: 'Invalid framework backtest request.' }); return;
+      }
+      const symbols = await getBinanceSpotUsdtSymbols();
+      if (!symbols.has(symbol)) {
+        res.status(422).json({ error: `${symbol} is not a currently trading Binance Spot USDT pair.` }); return;
+      }
+      const result = await requestFrameworkBacktest(source as 'tradingagents' | 'vibe-trading' | 'autohedge', {
+        symbol, timeframe, startTime, endTime, strategy, initialCapitalUsd,
+      });
+      res.json({ ok: true, mode: 'BACKTEST_ONLY', source, symbol, result, liveOrdersAllowed: false });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err instanceof Error ? err.message : String(err), failClosed: true });
+    }
+  });
+
+  app.get('/api/integrations/frameworks/paper', (_req: Request, res: Response) => {
+    res.json(getFrameworkIntegrationStatus().paper);
+  });
+
+  app.post('/api/integrations/frameworks/paper/tick', async (_req: Request, res: Response) => {
+    try {
+      const { markFrameworkPaperToMarket } = await import('./server/integrations/frameworkIntake.ts');
+      res.json(await markFrameworkPaperToMarket());
+    } catch (err) {
+      res.status(503).json({ error: err instanceof Error ? err.message : String(err), failClosed: true });
+    }
+  });
+
   app.post('/api/integrations/frameworks/signals', async (req: Request, res: Response) => {
     try {
       const result = await intakeFrameworkSignal(req.body);
-      if (!result.accepted) {
-        res.status(422).json({ ok: false, mode: 'PAPER_ONLY', rejection: result });
+      if (!result.gate.accepted) {
+        res.status(422).json({ ok: false, mode: 'PAPER_ONLY', rejection: result.gate });
         return;
       }
-      // Accepted signals are recorded for review only; this endpoint never creates an order.
-      res.status(202).json({ ok: true, mode: 'PAPER_ONLY', orderSubmitted: false, result });
+      res.status(202).json({
+        ok: true, mode: 'PAPER_ONLY', orderSubmitted: false,
+        signal: result.gate.signal, paperExecution: result.paperExecution,
+      });
     } catch (err) {
       res.status(503).json({
         ok: false,

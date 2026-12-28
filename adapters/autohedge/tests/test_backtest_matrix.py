@@ -1,0 +1,42 @@
+import unittest
+from unittest.mock import patch
+
+from adapters.autohedge.backtest_matrix import run_matrix
+
+
+class BacktestMatrixTests(unittest.TestCase):
+    @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_bars")
+    @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
+    @patch("adapters.autohedge.backtest_matrix.run_backtest")
+    def test_runs_each_market_and_preserves_metrics(self, backtest, signals, fetch):
+        bars = [object()] * 10
+        fetch.return_value = bars
+        signals.return_value = ["HOLD"] * 10
+        backtest.return_value = {
+            "metrics": {"net_return_percent": 1.0, "max_drawdown_percent": 2.0, "trade_count": 3},
+            "out_of_sample": {"net_return_percent": 0.5},
+            "benchmarks": {"buy_and_hold_return_percent": 0.2},
+            "cost_model": {"fee_rate_per_side": 0.001},
+        }
+        result = run_matrix(["BTCUSDT", "ETHUSDT"], ["1h", "4h"], limit=500)
+        self.assertEqual(result["summary"]["requested_markets"], 4)
+        self.assertEqual(result["summary"]["successful_markets"], 4)
+        self.assertEqual(len(result["oos_ranking"]), 4)
+        self.assertEqual(fetch.call_count, 4)
+        self.assertTrue(result["not_live_trading"])
+
+    @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_bars")
+    def test_failed_market_is_reported_not_dropped(self, fetch):
+        fetch.side_effect = RuntimeError("market data unavailable")
+        result = run_matrix(["BTCUSDT"], ["1h"])
+        self.assertEqual(result["summary"]["failed_markets"], 1)
+        self.assertEqual(result["results"][0]["status"], "failed")
+        self.assertIn("market data unavailable", result["results"][0]["error"])
+
+    def test_rejects_non_usdt_symbol(self):
+        with self.assertRaises(ValueError):
+            run_matrix(["BTCBUSD"], ["1h"])
+
+
+if __name__ == "__main__":
+    unittest.main()

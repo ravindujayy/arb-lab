@@ -4,6 +4,7 @@ on:
     branches: [integration/nine-quant-repositories-paper]
     paths:
       - 'server/integrations/marketDataIntegrity.ts'
+      - 'server/ai/marketData.ts'
       - 'tests/marketDataIntegrity.test.ts'
       - '.github/workflows/market-data-integrity.yml'
   pull_request:

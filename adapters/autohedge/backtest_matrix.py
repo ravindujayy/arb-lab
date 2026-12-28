@@ -1,0 +1,150 @@
+"""Run a reproducible Binance Spot EMA strategy backtest matrix.
+
+Sequential public-data fetches are intentional to avoid unnecessary API load.
+This is research-only and never submits exchange orders.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Sequence
+
+from .ema_trend_strategy import generate_ema_trend_signals
+from .historical_backtest import BacktestError, fetch_binance_spot_bars, run_backtest
+
+
+DEFAULT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
+DEFAULT_INTERVALS = ("1h", "4h", "1d")
+
+
+def run_matrix(
+    symbols: Sequence[str] = DEFAULT_SYMBOLS,
+    intervals: Sequence[str] = DEFAULT_INTERVALS,
+    *,
+    limit: int = 1000,
+    initial_cash: float = 10_000.0,
+    fee_rate: float = 0.001,
+    slippage_bps: float = 5.0,
+) -> dict:
+    """Fetch and test every requested pair sequentially; retain failures."""
+    normalized_symbols = tuple(dict.fromkeys(str(s).strip().upper() for s in symbols))
+    normalized_intervals = tuple(dict.fromkeys(str(i).strip() for i in intervals))
+    if not normalized_symbols or not normalized_intervals:
+        raise BacktestError("At least one symbol and one interval are required")
+    if any(not s.isalnum() or not s.endswith("USDT") for s in normalized_symbols):
+        raise BacktestError("Only alphanumeric USDT symbols are supported")
+    if not 3 <= int(limit) <= 1000:
+        raise BacktestError("limit must be between 3 and 1000")
+
+    results = []
+    for symbol in normalized_symbols:
+        for interval in normalized_intervals:
+            item = {"symbol": symbol, "interval": interval}
+            try:
+                bars = fetch_binance_spot_bars(symbol, interval=interval, limit=limit)
+                signals = generate_ema_trend_signals(bars)
+                report = run_backtest(
+                    bars,
+                    signals,
+                    initial_cash=initial_cash,
+                    fee_rate=fee_rate,
+                    slippage_bps=slippage_bps,
+                )
+                item.update({
+                    "status": "success",
+                    "first_candle_open_time_ms": bars[0].open_time,
+                    "last_candle_open_time_ms": bars[-1].open_time,
+                    "strategy": "ema20_50_200_rsi14_baseline_v1",
+                    "metrics": report["metrics"],
+                    "out_of_sample": report["out_of_sample"],
+                    "benchmarks": report["benchmarks"],
+                    "cost_model": report["cost_model"],
+                    "bar_count": len(bars),
+                    "not_live_trading": True,
+                })
+            except Exception as exc:  # Keep a visible row; never silently drop a failed market.
+                item.update({
+                    "status": "failed",
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                    "not_live_trading": True,
+                })
+            results.append(item)
+
+    successes = [r for r in results if r["status"] == "success"]
+    ranked = sorted(
+        successes,
+        key=lambda r: (
+            r["out_of_sample"]["net_return_percent"] if r["out_of_sample"] else float("-inf"),
+            -r["metrics"]["max_drawdown_percent"],
+        ),
+        reverse=True,
+    )
+    return {
+        "report_version": 1,
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "data_source": "Binance public Spot klines; completed candles only",
+        "strategy": "EMA20/EMA50/EMA200 trend alignment with RSI14 filter; fixed parameters",
+        "execution_model": "signal at candle close, next candle open; long-only",
+        "configuration": {
+            "symbols": list(normalized_symbols),
+            "intervals": list(normalized_intervals),
+            "requested_candles_per_market": int(limit),
+            "initial_cash_per_market": float(initial_cash),
+            "fee_rate_per_side": float(fee_rate),
+            "slippage_bps_per_side": float(slippage_bps),
+        },
+        "summary": {
+            "requested_markets": len(results),
+            "successful_markets": len(successes),
+            "failed_markets": len(results) - len(successes),
+            "ranking_basis": "out-of-sample net return, then lower full-period max drawdown; descriptive only",
+        },
+        "results": results,
+        "oos_ranking": [
+            {
+                "symbol": r["symbol"],
+                "interval": r["interval"],
+                "oos_net_return_percent": r["out_of_sample"]["net_return_percent"],
+                "full_period_max_drawdown_percent": r["metrics"]["max_drawdown_percent"],
+                "trade_count": r["metrics"]["trade_count"],
+                "buy_and_hold_return_percent": r["benchmarks"]["buy_and_hold_return_percent"],
+            }
+            for r in ranked
+            if r["out_of_sample"] is not None
+        ],
+        "limitations": [
+            "This is a fixed baseline, not an optimized or proven profitable strategy.",
+            "A chronological holdout is not proof of future performance.",
+            "Fees and slippage are estimates; spread, market impact, latency, partial fills, liquidity, and taxes are not modeled.",
+            "Each symbol and interval is a separate hypothetical portfolio with its own initial cash.",
+            "Failed markets remain in the report and must not be interpreted as zero-return markets.",
+            "No exchange orders, wallet access, private keys, or live execution are used.",
+        ],
+        "not_live_trading": True,
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--symbols", default=",".join(DEFAULT_SYMBOLS))
+    parser.add_argument("--intervals", default=",".join(DEFAULT_INTERVALS))
+    parser.add_argument("--limit", type=int, default=1000)
+    parser.add_argument("--output", type=Path, default=Path("data/backtest-matrix.json"))
+    args = parser.parse_args(argv)
+    report = run_matrix(
+        [x for x in args.symbols.split(",") if x.strip()],
+        [x for x in args.intervals.split(",") if x.strip()],
+        limit=args.limit,
+    )
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\\n", encoding="utf-8")
+    print(json.dumps(report["summary"], indent=2))
+    print(f"Full report: {args.output}")
+    return 0 if report["summary"]["successful_markets"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

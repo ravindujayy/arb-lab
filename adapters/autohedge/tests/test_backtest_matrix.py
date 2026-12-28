@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from adapters.autohedge.backtest_matrix import run_matrix
@@ -9,7 +10,7 @@ class BacktestMatrixTests(unittest.TestCase):
     @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
     @patch("adapters.autohedge.backtest_matrix.run_backtest")
     def test_runs_each_market_and_preserves_metrics(self, backtest, signals, fetch):
-        bars = [object()] * 10
+        bars = [SimpleNamespace(open_time=i * 60_000) for i in range(10)]
         fetch.return_value = bars
         signals.return_value = ["HOLD"] * 10
         backtest.return_value = {

@@ -1,0 +1,26 @@
+name: Adaptive Paper Idempotency
+
+on:
+  push:
+    branches: [integration/nine-quant-repositories-paper]
+    paths:
+      - 'server/ai/adaptive/adaptiveStore.ts'
+      - 'tests/adaptivePaperIdempotency.test.ts'
+      - '.github/workflows/adaptive-paper-idempotency.yml'
+  pull_request:
+    paths:
+      - 'server/ai/adaptive/adaptiveStore.ts'
+      - 'tests/adaptivePaperIdempotency.test.ts'
+      - '.github/workflows/adaptive-paper-idempotency.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun test tests/adaptivePaperIdempotency.test.ts
+      - run: bun run lint

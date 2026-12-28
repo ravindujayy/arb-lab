@@ -88,3 +88,14 @@ A higher gross win rate is not the objective. The objective is durable net expec
 ## Acceptance gate
 
 No repository is called "working" until its runtime is deployed, health-checked, called with real inputs, and its output is validated in Arb Lab. No strategy is called profitable until its net-of-cost out-of-sample and PAPER evidence is reproducible. No live trading or wallet signing is enabled by this integration branch.
+
+
+## Unified strategy candidate evaluation
+
+The engine-agnostic gate is implemented in `server/integrations/strategyEvaluation.ts`, with deterministic tests in `tests/strategyEvaluation.test.ts`. It accepts a normalized evidence contract from independent backtest/report adapters; it does not run an engine, create signals, write to the paper ledger or submit orders.
+
+All return and drawdown fields use **fractions** (for example, `0.10` means 10%), avoiding ambiguous percentage-point comparisons. The default review policy requires at least 100 trades and 30 test days, positive net return after costs, maximum drawdown no greater than 10%, and Sharpe of at least 0.75. Profit factor is checked against 1.10 only when a source actually supplies it.
+
+Every candidate must also explicitly evidence costs included, chronological out-of-sample validation, walk-forward validation, adverse-cost stress, PAPER/shadow validation, no-lookahead verification and completed-candle-only data. Missing or invalid evidence fails closed. An eligible result means **eligible for human review only**; `executionAllowed` is always `false`. Its score is a transparent ranking aid, not a probability or profit forecast.
+
+This evaluator is not yet wired into the Director-Agent or Execution-Agent. Any later integration must preserve the Director → Execution-Agent handoff, retain Arb Lab's existing hard risk limits and circuit breakers, and keep final order generation exclusively with the Execution-Agent.

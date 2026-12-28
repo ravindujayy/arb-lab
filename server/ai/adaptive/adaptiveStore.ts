@@ -35,6 +35,11 @@ import { runAdaptiveValidation, runMultiAssetResearch } from './validator.ts';
 
 const STATE_FILE = path.resolve(process.cwd(), 'data', 'adaptive-ai-state.json');
 
+export function shouldPauseOnTotalDataFailure(monitoredSymbolCount: number, failedSymbolCount: number): boolean {
+  return Number.isInteger(monitoredSymbolCount) && monitoredSymbolCount > 0 &&
+    Number.isInteger(failedSymbolCount) && failedSymbolCount >= monitoredSymbolCount;
+}
+
 export function hasExecutedAdaptiveIntent(
   key: string,
   executedKeys: readonly string[],
@@ -794,10 +799,20 @@ export class AdaptiveAiStore {
       this.state.runtime.lastTickAt = Date.now();
       this.state.runtime.cyclesCompleted += 1;
       this.state.runtime.lastError = evalErrors.length > 0 ? evalErrors[0] : null;
-      this.state.runtime.lastTickStatus =
-        actions.length > 0
-          ? actions[0]
-          : `Evaluated ${evaluated} assets (${interval}) — regimes & signals updated (PAPER mode).`;
+
+      // Fail closed on a total market-data/ticker outage for the entire monitored universe.
+      // Partial failures remain visible in lastError and are retried next cycle.
+      if (shouldPauseOnTotalDataFailure(this.state.runtime.symbols.length, evalErrors.length)) {
+        this.state.runtime.emergencyPaused = true;
+        this.state.runtime.pauseReason = `Market data unavailable for all ${this.state.runtime.symbols.length} monitored symbols; entries paused pending manual recovery. First error: ${evalErrors[0]}`;
+        this.logEvent('CIRCUIT_BREAKER', this.state.runtime.pauseReason);
+        this.state.runtime.lastTickStatus = `Paused: ${this.state.runtime.pauseReason}`;
+      } else {
+        this.state.runtime.lastTickStatus =
+          actions.length > 0
+            ? actions[0]
+            : `Evaluated ${evaluated} assets (${interval}) — regimes & signals updated (PAPER mode).`;
+      }
       this.saveState();
       return { status: this.state.runtime.lastTickStatus, evaluated, actions };
     } finally {

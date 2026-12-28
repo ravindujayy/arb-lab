@@ -22,6 +22,7 @@ from .research_strategies import (
     generate_donchian_breakout_signals,
     generate_rsi_mean_reversion_signals,
     generate_macd_momentum_signals,
+    generate_bollinger_breakout_signals,
 )
 
 
@@ -83,6 +84,7 @@ def run_matrix(
                     "donchian_breakout": generate_donchian_breakout_signals,
                     "rsi_mean_reversion": generate_rsi_mean_reversion_signals,
                     "macd_momentum": generate_macd_momentum_signals,
+                    "bollinger_breakout": generate_bollinger_breakout_signals,
                 }
                 strategy_comparison = {}
                 strategy_reports = {}
@@ -210,10 +212,10 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 9,
+        "report_version": 10,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
-        "strategy": "Fixed-rule EMA trend, Donchian breakout, RSI mean-reversion, and MACD momentum research comparison",
+        "strategy": "Fixed-rule EMA trend, Donchian breakout, RSI mean-reversion, MACD momentum and Bollinger breakout research comparison",
         "execution_model": "signal at candle close, next candle open; long-only",
         "configuration": {
             "symbols": list(normalized_symbols),

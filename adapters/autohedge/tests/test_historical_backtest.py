@@ -25,7 +25,7 @@ class HistoricalBacktestTests(unittest.TestCase):
         signals = ["HOLD"] * len(bars)
         signals[2] = "LONG"
         signals[30] = "FLAT"
-        result = run_backtest(bars, signals)
+        result = run_backtest(bars, signals, take_profit_pct=0.20)
         self.assertEqual(result["engine"], "arb-lab-deterministic-spot-backtest-v1")
         self.assertEqual(result["trades"][0]["entry_time"], bars[3]["open_time"])
         self.assertEqual(result["trades"][0]["exit_reason"], "signal_flat_next_open")

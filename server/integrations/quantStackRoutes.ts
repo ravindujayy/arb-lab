@@ -141,12 +141,14 @@ router.post('/strategies/pairs-backtest', async (req: Request, res: Response) =>
     const feeBps = Number(body.feeBps ?? 5);
     const slippageBps = Number(body.slippageBps ?? 3);
     const borrowBpsPerDay = Number(body.borrowBpsPerDay ?? 2);
+    const pairUniverseSize = Number(body.pairUniverseSize ?? 1);
     if (!['5m','15m','30m','1h','2h','4h','1d'].includes(timeframe) ||
         !Number.isInteger(lookback) || lookback < 30 || lookback > 500 ||
         ![entryZ,exitZ,stopZ,feeBps,slippageBps,borrowBpsPerDay].every(Number.isFinite) ||
         entryZ < 0.5 || entryZ > 5 || exitZ < 0 || exitZ >= entryZ ||
         stopZ <= entryZ || stopZ > 8 || feeBps < 0 || feeBps > 100 ||
-        slippageBps < 0 || slippageBps > 100 || borrowBpsPerDay < 0 || borrowBpsPerDay > 500) {
+        slippageBps < 0 || slippageBps > 100 || borrowBpsPerDay < 0 || borrowBpsPerDay > 500 ||
+        !Number.isInteger(pairUniverseSize) || pairUniverseSize < 1 || pairUniverseSize > 1000) {
       res.status(400).json({ ok: false, error: 'Invalid timeframe, lookback, z-score thresholds or cost assumptions.' });
       return;
     }
@@ -154,6 +156,7 @@ router.post('/strategies/pairs-backtest', async (req: Request, res: Response) =>
       asset_a: assetA, asset_b: assetB, prices_a: pricesA, prices_b: pricesB,
       timeframe, lookback, entry_z: entryZ, exit_z: exitZ, stop_z: stopZ,
       fee_bps: feeBps, slippage_bps: slippageBps, borrow_bps_per_day: borrowBpsPerDay,
+      pair_universe_size: pairUniverseSize,
     }));
   } catch (error) {
     res.status(503).json({ ok: false, mode: 'BACKTEST_RESEARCH_ONLY', failClosed: true, error: error instanceof Error ? error.message : String(error) });

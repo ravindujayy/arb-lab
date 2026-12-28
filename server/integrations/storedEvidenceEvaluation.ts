@@ -38,20 +38,27 @@ export function evaluateStoredResearchEvidence(
     throw new Error('Candidate evidence identity does not match the authenticated provenance envelope.');
   }
 
-  const independentArtifactVerification = envelope.report.independentArtifacts &&
-    typeof envelope.report.independentArtifacts === 'object' &&
-    !Array.isArray(envelope.report.independentArtifacts)
+  const artifactBundle = envelope.report.independentArtifacts;
+  const artifactRecord = artifactBundle && typeof artifactBundle === 'object' && !Array.isArray(artifactBundle)
+    ? artifactBundle as Record<string, unknown>
+    : null;
+  const hasCompleteIndependentArtifactSet = artifactRecord !== null &&
+    ['walkForwardInput', 'walkForwardReport', 'costStressInput', 'costStressReport',
+      'paperLedgerSnapshot', 'paperValidationReport'].every(key => {
+      const value = artifactRecord[key];
+      return value !== null && typeof value === 'object' && !Array.isArray(value);
+    });
+  const independentArtifactVerification = hasCompleteIndependentArtifactSet
     ? verifyIndependentResearchArtifacts(
-        envelope.report.independentArtifacts as Record<string, unknown>,
+        artifactRecord,
         { candidateId: envelope.candidateId, strategyVersion: envelope.strategyVersion },
       )
     : null;
 
   let fragilityAudit: ReturnType<typeof auditStrategyFragility> | null = null;
   let fragilityAuditError: string | null = null;
-  const artifactBundle = envelope.report.independentArtifacts;
-  if (artifactBundle && typeof artifactBundle === 'object' && !Array.isArray(artifactBundle)) {
-    const bundle = artifactBundle as Record<string, unknown>;
+  if (artifactRecord) {
+    const bundle = artifactRecord;
     if (bundle.fragilityAuditInput && typeof bundle.fragilityAuditInput === 'object' &&
         !Array.isArray(bundle.fragilityAuditInput)) {
       const input = bundle.fragilityAuditInput as Record<string, unknown>;

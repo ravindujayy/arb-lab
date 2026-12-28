@@ -6,6 +6,7 @@ from adapters.autohedge.backtest_matrix import run_matrix
 
 
 class BacktestMatrixTests(unittest.TestCase):
+    @patch("adapters.autohedge.backtest_matrix.run_parameter_sensitivity")
     @patch("adapters.autohedge.backtest_matrix.run_cost_sensitivity")
     @patch("adapters.autohedge.backtest_matrix.run_walk_forward")
     @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_history")
@@ -13,7 +14,7 @@ class BacktestMatrixTests(unittest.TestCase):
     @patch("adapters.autohedge.backtest_matrix.generate_donchian_breakout_signals")
     @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
     @patch("adapters.autohedge.backtest_matrix.run_backtest")
-    def test_runs_each_market_and_preserves_period_aligned_metrics(self, backtest, ema_signals, donchian_signals, rsi_signals, fetch, walk_forward, cost_sensitivity):
+    def test_runs_each_market_and_preserves_period_aligned_metrics(self, backtest, ema_signals, donchian_signals, rsi_signals, fetch, walk_forward, cost_sensitivity, parameter_sensitivity):
         bars = [
             SimpleNamespace(open_time=i * 60_000, open=100.0 + i, close=101.0 + i)
             for i in range(10)
@@ -24,6 +25,7 @@ class BacktestMatrixTests(unittest.TestCase):
         rsi_signals.return_value = ["HOLD"] * 10
         walk_forward.return_value = {"status": "success", "folds_completed": 5}
         cost_sensitivity.return_value = {"scenarios": [{"name": "baseline"}, {"name": "moderate"}, {"name": "stress"}]}
+        parameter_sensitivity.return_value = {"status": "success", "strategies": {}}
         backtest.return_value = {
             "metrics": {"net_return_percent": 1.0, "max_drawdown_percent": 2.0, "trade_count": 3},
             "out_of_sample": {"net_return_percent": 0.5, "max_drawdown_percent": 1.0, "trade_count": 1},
@@ -37,6 +39,8 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(fetch.call_count, 4)
         self.assertEqual(walk_forward.call_count, 12)
         self.assertEqual(cost_sensitivity.call_count, 12)
+        self.assertEqual(parameter_sensitivity.call_count, 4)
+        self.assertEqual(result["results"][0]["parameter_sensitivity"]["status"], "success")
         self.assertEqual(len(result["results"][0]["walk_forward_cost_sensitivity"]["scenarios"]), 3)
         self.assertEqual(result["results"][0]["walk_forward"]["folds_completed"], 5)
         self.assertEqual(set(result["results"][0]["strategy_comparison"]), {"ema_trend", "donchian_breakout", "rsi_mean_reversion"})

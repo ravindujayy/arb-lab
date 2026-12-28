@@ -245,3 +245,10 @@ The existing Director-Agent → Execution-Agent order-generation handoff is unch
 ### Candle cadence and duration integrity
 
 The market-data integrity gate also rejects overlapping/irregular candle starts (positive spacing shorter than the requested interval) and candles whose close timestamp does not match the requested interval duration. A series can be strictly increasing and contain no exact duplicate timestamps while still overlapping; such rows must not pass merely because they are ordered. This is a structural check only and does not authenticate exchange data or establish that a venue's candle history is complete.
+
+
+### Adaptive PAPER intent idempotency hardening
+
+The existing adaptive PAPER store now checks a candidate intent against both its persisted idempotency-key history and currently open positions. It no longer truncates the persisted key history to the most recent 1,000 entries, avoiding a replay window caused by old keys being discarded. A new position and its key must be written successfully before the entry is reported as opened; on a persistence failure, the in-memory position and key are rolled back and the entry fails closed. Regression tests cover persisted-key duplicates, open-position duplicates, new candle intents and legacy positions without keys.
+
+This remains a **single-process, local-file PAPER safeguard**, not a production exchange idempotency guarantee. The current adaptive store writes local JSON state and does not provide a database uniqueness constraint or cross-instance atomic reservation. Before any live order path can rely on idempotency, the Execution-Agent's actual submission boundary must atomically reserve a durable client-order ID, persist every state transition, and recover uncertain submissions by querying the venue before retrying. No new order manager was introduced, and the Director-Agent → Execution-Agent order-generation handoff is unchanged.

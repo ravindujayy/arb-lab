@@ -1,6 +1,9 @@
 import unittest
+from unittest.mock import patch
 
-from adapters.autohedge.historical_backtest import BacktestError, Bar, normalize_bars, run_backtest
+from adapters.autohedge.historical_backtest import (
+    BacktestError, Bar, fetch_binance_spot_history, normalize_bars, run_backtest,
+)
 
 
 def make_bars(count=80):

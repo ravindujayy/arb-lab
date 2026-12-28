@@ -369,3 +369,55 @@ def test_pairs_backtest_reports_rolling_spread_half_life_diagnostics():
     assert metrics["validSpreadHalfLifeWindows"] + metrics["invalidSpreadHalfLifeWindows"] == response.json()["barsEvaluated"]
     assert metrics["medianSpreadHalfLifeBars"] > 0
     assert metrics["p90SpreadHalfLifeBars"] >= metrics["medianSpreadHalfLifeBars"]
+
+
+
+def test_regime_diagnostics_detect_hedge_ratio_instability():
+    import numpy as np
+
+    rng = np.random.default_rng(20261231)
+    common = np.cumsum(rng.normal(0, 0.02, 150))
+    spread = np.zeros(150)
+    innovations = rng.normal(0, 0.003, 150)
+    for i in range(1, len(spread)):
+        spread[i] = 0.35 * spread[i - 1] + innovations[i]
+
+    stable_a = 1.0 * common + spread
+    stable_cv, _, stable_segments = quant_app._regime_stability_diagnostics(stable_a, common)
+    changing_beta = np.repeat([0.5, 1.0, 1.5], 50)
+    unstable_a = changing_beta * common + spread
+    unstable_cv, _, unstable_segments = quant_app._regime_stability_diagnostics(unstable_a, common)
+
+    assert stable_segments == 3
+    assert unstable_segments == 3
+    assert np.isfinite(stable_cv)
+    assert np.isfinite(unstable_cv)
+    assert unstable_cv > stable_cv
+    assert unstable_cv > 0.15
+
+
+def test_pairs_backtest_reports_subwindow_regime_diagnostics():
+    import numpy as np
+
+    rng = np.random.default_rng(20270101)
+    common = np.cumsum(rng.normal(0, 0.005, 360))
+    spread = np.zeros(360)
+    innovations = rng.normal(0, 0.02, 360)
+    for i in range(1, len(spread)):
+        spread[i] = 0.4 * spread[i - 1] + innovations[i]
+    response = client.post(
+        "/v1/strategies/pairs-backtest",
+        json={
+            "asset_a": "ETH/USDT",
+            "asset_b": "BTC/USDT",
+            "prices_a": np.exp(common + spread).tolist(),
+            "prices_b": np.exp(common).tolist(),
+            "timeframe": "1h",
+            "lookback": 120,
+        },
+    )
+    assert response.status_code == 200
+    metrics = response.json()["metrics"]
+    assert metrics["regimeDiagnosticWindows"] > 0
+    assert metrics["medianSubwindowHedgeRatioCV"] is not None
+    assert "medianSubwindowHalfLifeCV" in metrics

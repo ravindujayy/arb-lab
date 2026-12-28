@@ -38,6 +38,7 @@ import {
 import type { MarketInterval, StrategyStatus } from './src/aiTypes.ts';
 import quantStackRoutes from './server/integrations/quantStackRoutes.ts';
 import { collectFrameworkPaperEvidence } from './server/integrations/paperValidationEvidence.ts';
+import { authenticateResearchRunner, parseResearchRunnerKeys, ResearchEvidenceStore } from './server/integrations/researchEvidenceStore.ts';
 
 import {
   ALLOWED_RPC_METHODS,
@@ -261,6 +262,41 @@ async function startServer() {
     } catch (err) {
       res.status(503).json({ ok: false, error: err instanceof Error ? err.message : String(err), failClosed: true });
     }
+  });
+
+  // Authenticated runner-only evidence ingestion. Never connected to order execution.
+  app.post('/api/research/evidence', (req: Request, res: Response) => {
+    try {
+      const input = req.body as import('./server/integrations/researchEvidenceProvenance.ts').ResearchEvidenceProvenanceInput;
+      const keys = parseResearchRunnerKeys(process.env.RESEARCH_RUNNER_KEYS_JSON);
+      const runnerId = typeof input?.runner?.id === 'string' ? input.runner.id : '';
+      if (!authenticateResearchRunner(req.header('authorization'), runnerId, keys)) {
+        res.status(401).json({ error: 'Research runner authentication failed.', failClosed: true });
+        return;
+      }
+      const store = new ResearchEvidenceStore(process.env.RESEARCH_EVIDENCE_STORE_DIR);
+      const envelope = store.save(input);
+      res.status(201).json({ ok: true, mode: envelope.mode, executionAllowed: false, recordSha256: envelope.recordSha256 });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err), failClosed: true, executionAllowed: false });
+    }
+  });
+
+  app.get('/api/research/evidence', (req: Request, res: Response) => {
+    const limit = Number(req.query.limit ?? 50);
+    try {
+      const store = new ResearchEvidenceStore(process.env.RESEARCH_EVIDENCE_STORE_DIR);
+      res.json({ mode: 'RESEARCH_EVIDENCE_PROVENANCE_ONLY', executionAllowed: false, records: store.list(limit) });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : String(err), failClosed: true });
+    }
+  });
+
+  app.get('/api/research/evidence/:recordSha256', (req: Request, res: Response) => {
+    const store = new ResearchEvidenceStore(process.env.RESEARCH_EVIDENCE_STORE_DIR);
+    const record = store.get(req.params.recordSha256);
+    if (!record) { res.status(404).json({ error: 'Verified research evidence record not found.' }); return; }
+    res.json(record);
   });
 
   app.get('/api/integrations/frameworks/paper', (_req: Request, res: Response) => {

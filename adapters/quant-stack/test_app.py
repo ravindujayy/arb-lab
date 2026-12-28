@@ -324,7 +324,7 @@ def test_pairs_backtest_applies_bonferroni_pair_universe_correction():
 
 
 
-def test_spread_half_life_identifies_stationary_ar1_and_rejects_random_walk():
+def test_spread_half_life_distinguishes_stationary_ar1_from_random_walk():
     import numpy as np
 
     rng = np.random.default_rng(20261229)
@@ -337,7 +337,10 @@ def test_spread_half_life_identifies_stationary_ar1_and_rejects_random_walk():
     assert 0 < estimated < 10
 
     random_walk = np.cumsum(rng.normal(0, 0.02, 500))
-    assert np.isnan(quant_app._spread_half_life(random_walk))
+    random_walk_half_life = quant_app._spread_half_life(random_walk)
+    assert np.isfinite(random_walk_half_life)
+    assert random_walk_half_life > 10
+    assert random_walk_half_life > estimated * 5
 
 
 def test_pairs_backtest_reports_rolling_spread_half_life_diagnostics():

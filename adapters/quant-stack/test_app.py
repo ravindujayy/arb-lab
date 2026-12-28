@@ -82,3 +82,50 @@ def test_portfolio_optimizer_rejects_misaligned_returns():
         },
     )
     assert response.status_code == 422
+
+
+def test_pairs_backtest_is_research_only_and_accounts_for_costs():
+    import numpy as np
+
+    rng = np.random.default_rng(7)
+    common = np.cumsum(rng.normal(0.0002, 0.004, 420))
+    spread = 0.045 * np.sin(np.arange(420) * 2 * np.pi / 36)
+    prices_a = np.exp(common + spread).tolist()
+    prices_b = np.exp(common).tolist()
+    response = client.post(
+        "/v1/strategies/pairs-backtest",
+        json={
+            "asset_a": "ETH/USDT",
+            "asset_b": "BTC/USDT",
+            "prices_a": prices_a,
+            "prices_b": prices_b,
+            "timeframe": "1h",
+            "lookback": 60,
+            "entry_z": 1.5,
+            "exit_z": 0.3,
+            "stop_z": 3.5,
+            "fee_bps": 5,
+            "slippage_bps": 3,
+            "borrow_bps_per_day": 2,
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["executionAllowed"] is False
+    assert payload["mode"] == "BACKTEST_RESEARCH_ONLY"
+    assert payload["metrics"]["estimatedCostsPct"] >= 0
+    assert payload["metrics"]["barsEvaluated"] if "barsEvaluated" in payload["metrics"] else payload["barsEvaluated"] > 0
+    assert len(payload["equityCurve"]) <= 500
+
+
+def test_pairs_backtest_rejects_misaligned_price_series():
+    response = client.post(
+        "/v1/strategies/pairs-backtest",
+        json={
+            "asset_a": "ETH/USDT",
+            "asset_b": "BTC/USDT",
+            "prices_a": [100.0] * 120,
+            "prices_b": [100.0] * 119,
+        },
+    )
+    assert response.status_code == 422

@@ -54,9 +54,11 @@ test('rejects a tampered paper ledger summary',()=>{
   f.paperValidationReport.sources[0].closedTrades=999;
   assert.throws(()=>verifyIndependentResearchArtifacts(f,identity),/does not match independently recomputed/);
 });
-test('does not verify paper attribution for a different candidate version',()=>{
-  const result=verifyIndependentResearchArtifacts(fixtures(),{candidateId:'alpha',strategyVersion:'2.0'});
-  assert.equal(result.candidatePaperAttributionVerified,false);
+test('rejects independent artifacts bound to a different candidate version',()=>{
+  assert.throws(
+    () => verifyIndependentResearchArtifacts(fixtures(),{candidateId:'alpha',strategyVersion:'2.0'}),
+    /Walk-forward report does not match independently recomputed results/,
+  );
 });
 
 test('rejects paper evidence snapshots that are not explicitly PAPER mode',()=>{

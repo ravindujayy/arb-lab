@@ -154,3 +154,14 @@ Important limitation: hashing detects later modification but does not authentica
 `server/integrations/researchEvidenceStore.ts` adds a server-only runner registry loaded from `RESEARCH_RUNNER_KEYS_JSON` (JSON map of runner ID to a random secret of at least 32 characters). `POST /api/research/evidence` requires a matching Bearer token and runner ID; with no configured keys, ingestion fails closed. Authenticated reports are validated, hashed, and written as create-only files named by their record hash. Existing records are never overwritten; reads verify both report and record integrity. Read-only endpoints are `GET /api/research/evidence` and `GET /api/research/evidence/:recordSha256`.
 
 `RESEARCH_EVIDENCE_STORE_DIR` selects the storage directory (default `data/research-evidence`, ignored by Git). The store is append-only at the application layer, but local filesystem persistence may be ephemeral on hosted deployments and is not a substitute for durable object storage, database access controls, backups, key rotation, or independent runner attestation. Bearer authentication proves possession of a configured shared secret only; it does not prove that the claimed code or dataset was actually executed. These routes do not call the Director-Agent, Execution-Agent, order generation, strategy promotion, or live trading.
+
+
+### Stored evidence → candidate evaluation (fail-closed)
+
+- `POST /api/research/evidence/:recordSha256/evaluate` loads the record from the server-side evidence store and verifies its envelope/hash before evaluation.
+- The request must bind the exact `candidateId`, `strategyVersion`, and `strategySourceSha256`; mismatches are rejected.
+- Candidate metrics and validation assertions are read from the stored runner report's `candidateEvidence` object, not copied from the evaluation request.
+- The response labels its trust level as `AUTHENTICATED_SHARED_SECRET_RUNNER_ASSERTION` and explicitly sets `independentlyVerified: false`.
+- **This endpoint always forces `eligibleForHumanReview: false` and `executionAllowed: false`** until independent validation artifacts and runner/data execution attestation are implemented. It is an evidence-binding and diagnostics step, not strategy approval.
+- A configured shared secret authenticates possession only. It does not prove that the claimed strategy source, dataset, or validation process actually ran.
+- This endpoint is not connected to Director-Agent, Execution-Agent, order generation, strategy promotion, or live trading.

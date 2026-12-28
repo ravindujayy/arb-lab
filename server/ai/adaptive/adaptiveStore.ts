@@ -20,7 +20,7 @@ import type {
 import { buildIndicatorSeries, computeATR } from '../indicators.ts';
 import { fetchMarketKlines, fetchMarketTicker, INTERVAL_MS, normalizeSymbol } from '../marketData.ts';
 import { computeRoundTripCostPct } from './costGate.ts';
-import { cloneConfig, createDefaultAdaptiveConfig } from './defaults.ts';
+import { cloneConfig, createDefaultAdaptiveConfig, sanitizeAdaptiveRiskConfig } from './defaults.ts';
 import { AdaptiveDiscoveryManager } from './discovery.ts';
 import {
   buildAdaptiveRegimeBreakdown,
@@ -141,7 +141,11 @@ export class AdaptiveAiStore {
           ...base,
           ...parsed,
           activeConfig: parsed.activeConfig
-            ? { ...base.activeConfig, ...parsed.activeConfig }
+            ? {
+                ...base.activeConfig,
+                ...parsed.activeConfig,
+                risk: sanitizeAdaptiveRiskConfig(parsed.activeConfig.risk, base.activeConfig.risk),
+              }
             : base.activeConfig,
           configVersions:
             Array.isArray(parsed.configVersions) && parsed.configVersions.length > 0
@@ -335,7 +339,7 @@ export class AdaptiveAiStore {
     const prev = this.state.activeConfig;
     const next = cloneConfig(cfg);
     // NEVER allow online adaptation or candidate import to silently loosen hard risk limits
-    next.risk = cloneConfig(prev).risk;
+    next.risk = sanitizeAdaptiveRiskConfig(prev.risk, createDefaultAdaptiveConfig().risk);
     next.version = prev.version + 1;
     next.createdAt = new Date().toISOString();
     this.state.activeConfig = next;
@@ -350,6 +354,7 @@ export class AdaptiveAiStore {
     const found = this.state.configVersions.find((v) => v.version === version);
     if (!found) throw new Error(`Config version v${version} not found.`);
     const restored = cloneConfig(found);
+    restored.risk = sanitizeAdaptiveRiskConfig(restored.risk, this.state.activeConfig.risk);
     restored.version = this.state.activeConfig.version + 1;
     restored.createdAt = new Date().toISOString();
     this.state.activeConfig = restored;

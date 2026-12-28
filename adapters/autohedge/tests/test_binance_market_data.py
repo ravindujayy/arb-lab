@@ -1,10 +1,12 @@
 import importlib.util
 import unittest
+import sys
 from pathlib import Path
 
 MODULE = Path(__file__).parents[1] / "binance_market_data.py"
 SPEC = importlib.util.spec_from_file_location("binance_market_data", MODULE)
 market = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = market
 SPEC.loader.exec_module(market)
 
 

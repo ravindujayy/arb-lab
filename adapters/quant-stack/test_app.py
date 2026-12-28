@@ -281,6 +281,43 @@ def test_pairs_backtest_reports_cointegration_gate():
     payload = response.json()
     metrics = payload["metrics"]
     assert metrics["cointegrationPValueThreshold"] == 0.05
+    assert metrics["pairUniverseSize"] == 1
     assert metrics["cointegrationQualifiedBars"] + metrics["cointegrationRejectedBars"] == payload["barsEvaluated"]
     assert metrics["cointegrationQualifiedBars"] > 0
     assert any("Engle-Granger" in warning for warning in payload["warnings"])
+
+
+
+def test_pairs_backtest_applies_bonferroni_pair_universe_correction():
+    import numpy as np
+
+    rng = np.random.default_rng(2027)
+    common = np.cumsum(rng.normal(0, 0.005, 420))
+    spread = np.zeros(420)
+    innovations = rng.normal(0, 0.018, 420)
+    for i in range(1, len(spread)):
+        spread[i] = 0.3 * spread[i - 1] + innovations[i]
+    payload = {
+        "asset_a": "ETH/USDT",
+        "asset_b": "BTC/USDT",
+        "prices_a": np.exp(common + spread).tolist(),
+        "prices_b": np.exp(common).tolist(),
+        "timeframe": "1h",
+        "lookback": 120,
+        "entry_z": 1.5,
+        "exit_z": 0.3,
+        "stop_z": 3.5,
+    }
+    single = client.post("/v1/strategies/pairs-backtest", json=payload)
+    universe = client.post(
+        "/v1/strategies/pairs-backtest",
+        json={**payload, "pair_universe_size": 20},
+    )
+    assert single.status_code == 200
+    assert universe.status_code == 200
+    single_metrics = single.json()["metrics"]
+    universe_metrics = universe.json()["metrics"]
+    assert single_metrics["cointegrationPValueThreshold"] == 0.05
+    assert universe_metrics["cointegrationPValueThreshold"] == 0.0025
+    assert universe_metrics["pairUniverseSize"] == 20
+    assert universe_metrics["cointegrationQualifiedBars"] <= single_metrics["cointegrationQualifiedBars"]

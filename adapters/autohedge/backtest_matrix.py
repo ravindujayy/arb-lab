@@ -13,6 +13,7 @@ from typing import Sequence
 
 from .ema_trend_strategy import generate_ema_trend_signals
 from .historical_backtest import BacktestError, fetch_binance_spot_history, run_backtest
+from .walk_forward import run_walk_forward
 
 
 DEFAULT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
@@ -89,6 +90,10 @@ def run_matrix(
                 oos_benchmark = _buy_and_hold(
                     bars[split:], initial_cash, fee_rate, slippage_bps
                 )
+                walk_forward = run_walk_forward(
+                    bars, folds=5, initial_history_fraction=0.50,
+                    initial_cash=initial_cash, fee_rate=fee_rate, slippage_bps=slippage_bps,
+                )
                 item.update({
                     "status": "success",
                     "first_candle_open_time_ms": bars[0].open_time,
@@ -109,6 +114,7 @@ def run_matrix(
                         "first_candle_open_time_ms": bars[split].open_time,
                         "last_candle_open_time_ms": bars[-1].open_time,
                     },
+                    "walk_forward": walk_forward,
                     "benchmarks": report["benchmarks"],
                     "cost_model": report["cost_model"],
                     "bar_count": len(bars),
@@ -134,7 +140,7 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 2,
+        "report_version": 3,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "EMA20/EMA50/EMA200 trend alignment with RSI14 filter; fixed parameters",
@@ -149,11 +155,14 @@ def run_matrix(
             "slippage_bps_per_side": float(slippage_bps),
             "in_sample_fraction": 0.70,
             "out_of_sample_fraction": 0.30,
+            "walk_forward_folds": 5,
+            "walk_forward_initial_history_fraction": 0.50,
         },
         "summary": {
             "requested_markets": len(results),
             "successful_markets": len(successes),
             "failed_markets": len(results) - len(successes),
+            "walk_forward_successful_markets": sum(1 for row in successes if row.get("walk_forward", {}).get("status") == "success"),
             "ranking_basis": "out-of-sample net return, then lower out-of-sample max drawdown; descriptive only",
         },
         "results": results,
@@ -171,7 +180,8 @@ def run_matrix(
         "limitations": [
             "This is a fixed baseline, not an optimized or proven profitable strategy.",
             "In-sample, out-of-sample, and buy-and-hold metrics use matching chronological date ranges and independent starting capital.",
-            "A chronological holdout is not proof of future performance.",
+            "Rolling walk-forward folds are independent portfolios with equal-weight descriptive fold statistics, not a compounded account curve.",
+            "A chronological holdout or rolling walk-forward result is not proof of future performance.",
             "Fees and slippage are estimates; spread, market impact, latency, partial fills, liquidity, and taxes are not modeled.",
             "Each symbol and interval is a separate hypothetical portfolio with its own initial cash.",
             "Failed markets remain in the report and must not be interpreted as zero-return markets.",

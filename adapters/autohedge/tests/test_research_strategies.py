@@ -4,6 +4,7 @@ from adapters.autohedge.research_strategies import (
     generate_donchian_breakout_signals,
     generate_rsi_mean_reversion_signals,
     generate_macd_momentum_signals,
+    generate_bollinger_breakout_signals,
 )
 
 
@@ -53,6 +54,20 @@ class ResearchStrategyTests(unittest.TestCase):
     def test_macd_rejects_invalid_period_order(self):
         with self.assertRaises(ValueError):
             generate_macd_momentum_signals(make_bars(260), fast_period=26, slow_period=12)
+
+    def test_bollinger_candidate_is_prefix_invariant(self):
+        bars = make_bars(260)
+        for i in range(220, 260):
+            close = 100.0 + (i - 219) * 1.5
+            bars[i].update({"open": close - 0.1, "high": close + 0.3, "low": close - 0.3, "close": close})
+        full = generate_bollinger_breakout_signals(bars)
+        prefix = generate_bollinger_breakout_signals(bars[:245])
+        self.assertEqual(prefix, full[:245])
+        self.assertTrue(set(full).issubset({"LONG", "FLAT", "HOLD"}))
+
+    def test_bollinger_rejects_invalid_parameters(self):
+        with self.assertRaises(ValueError):
+            generate_bollinger_breakout_signals(make_bars(260), stddev_multiplier=0)
 
     def test_rsi_candidate_rejects_invalid_thresholds(self):
         with self.assertRaises(ValueError):

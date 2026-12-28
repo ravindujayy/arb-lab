@@ -17,6 +17,7 @@ from .walk_forward import run_walk_forward
 from .cost_sensitivity import run_cost_sensitivity
 from .parameter_sensitivity import run_parameter_sensitivity
 from .trade_diagnostics import run_trade_diagnostics
+from .statistical_validation import run_statistical_validation, apply_benjamini_hochberg
 from .research_strategies import (
     STRATEGIES,
     generate_donchian_breakout_signals,
@@ -71,6 +72,7 @@ def run_matrix(
         raise BacktestError("limit must be between 3 and 100000")
 
     results = []
+    validation_family = []
     for symbol in normalized_symbols:
         for interval in normalized_intervals:
             item = {"symbol": symbol, "interval": interval}
@@ -119,6 +121,8 @@ def run_matrix(
                         slippage_bps=slippage_bps,
                         _include_out_of_sample=False,
                     )
+                    statistical_validation = run_statistical_validation(holdout_report["trades"])
+                    validation_family.append((candidate, item, statistical_validation))
                     trade_diagnostics = {
                         "full_period": run_trade_diagnostics(bars, candidate_report["trades"]),
                         "holdout": run_trade_diagnostics(bars, holdout_report["trades"]),
@@ -151,6 +155,7 @@ def run_matrix(
                         "walk_forward": candidate_walk,
                         "cost_sensitivity": candidate_costs,
                         "trade_diagnostics": trade_diagnostics,
+                        "statistical_validation": statistical_validation,
                     }
                     strategy_reports[candidate] = candidate_report
 
@@ -202,6 +207,12 @@ def run_matrix(
                 })
             results.append(item)
 
+    # Correct for the complete family of strategy × market tests in this report.
+    validation_records = [record for _, _, record in validation_family]
+    apply_benjamini_hochberg(validation_records)
+    for (candidate, market_row, record) in validation_family:
+        market_row["strategy_comparison"][candidate]["statistical_validation"] = record
+
     successes = [r for r in results if r["status"] == "success"]
     ranked = sorted(
         successes,
@@ -212,7 +223,7 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 10,
+        "report_version": 11,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "Fixed-rule EMA trend, Donchian breakout, RSI mean-reversion, MACD momentum and Bollinger breakout research comparison",
@@ -232,6 +243,8 @@ def run_matrix(
             "research_strategies": STRATEGIES,
             "parameter_sensitivity_profiles_per_strategy": 3,
             "research_strategy_count": len(STRATEGIES),
+            "statistical_validation": "Newey-West HAC trade expectancy; 95% CI; Benjamini-Hochberg across all strategy-market tests",
+            "minimum_trades_for_expectancy_screen": 30,
             "parameter_sensitivity_is_descriptive_only": True,
             "cost_sensitivity_scenarios": [
                 {"name": "baseline", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 5.0},
@@ -286,6 +299,8 @@ def run_matrix(
             "Rolling walk-forward folds are independent portfolios with equal-weight descriptive fold statistics, not a compounded account curve.",
             "A chronological holdout or rolling walk-forward result is not proof of future performance.",
             "Parameter sensitivity profiles reuse the same holdout and are descriptive only; they are not independent validation or a basis for selecting parameters.",
+            "Trade expectancy intervals use Newey-West HAC standard errors with a normal approximation; fewer than 30 trades is insufficient for the screening flag.",
+            "Benjamini-Hochberg q-values adjust the family of strategy × market tests in this report; they do not cure non-stationarity, regime shifts, selection bias or approximate execution costs.",
             "Fees and slippage are estimates; spread, market impact, latency, partial fills, liquidity, and taxes are not modeled.",
             "Each symbol and interval is a separate hypothetical portfolio with its own initial cash.",
             "Failed markets remain in the report and must not be interpreted as zero-return markets.",

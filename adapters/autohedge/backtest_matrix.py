@@ -19,6 +19,26 @@ DEFAULT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
 DEFAULT_INTERVALS = ("1h", "4h", "1d")
 
 
+def _buy_and_hold(bars, initial_cash: float, fee_rate: float, slippage_bps: float) -> dict:
+    """Cost-adjusted buy-and-hold benchmark for exactly the supplied date range."""
+    if len(bars) < 2:
+        raise BacktestError("At least two bars are required for a benchmark")
+    slip = float(slippage_bps) / 10_000.0
+    buy_price = float(bars[0].open) * (1.0 + slip)
+    quantity = float(initial_cash) / (buy_price * (1.0 + float(fee_rate)))
+    sell_price = float(bars[-1].close) * (1.0 - slip)
+    final_equity = quantity * sell_price * (1.0 - float(fee_rate))
+    return {
+        "initial_equity": round(float(initial_cash), 8),
+        "final_equity": round(final_equity, 8),
+        "net_return_percent": round((final_equity / float(initial_cash) - 1.0) * 100.0, 6),
+        "fee_rate_per_side": float(fee_rate),
+        "slippage_basis_points_per_side": float(slippage_bps),
+        "first_candle_open_time_ms": int(bars[0].open_time),
+        "last_candle_open_time_ms": int(bars[-1].open_time),
+    }
+
+
 def run_matrix(
     symbols: Sequence[str] = DEFAULT_SYMBOLS,
     intervals: Sequence[str] = DEFAULT_INTERVALS,
@@ -58,16 +78,41 @@ def run_matrix(
                     fee_rate=fee_rate,
                     slippage_bps=slippage_bps,
                 )
+                in_sample_report = run_backtest(
+                    bars[:split],
+                    signals[:split],
+                    initial_cash=initial_cash,
+                    fee_rate=fee_rate,
+                    slippage_bps=slippage_bps,
+                    _include_out_of_sample=False,
+                )
+                oos_benchmark = _buy_and_hold(
+                    bars[split:], initial_cash, fee_rate, slippage_bps
+                )
                 item.update({
                     "status": "success",
                     "first_candle_open_time_ms": bars[0].open_time,
                     "last_candle_open_time_ms": bars[-1].open_time,
                     "strategy": "ema20_50_200_rsi14_baseline_v1",
                     "metrics": report["metrics"],
-                    "out_of_sample": report["out_of_sample"],
+                    "in_sample": {
+                        "metrics": in_sample_report["metrics"],
+                        "buy_and_hold": _buy_and_hold(
+                            bars[:split], initial_cash, fee_rate, slippage_bps
+                        ),
+                        "first_candle_open_time_ms": bars[0].open_time,
+                        "last_candle_open_time_ms": bars[split - 1].open_time,
+                    },
+                    "out_of_sample": {
+                        "metrics": report["out_of_sample"],
+                        "buy_and_hold": oos_benchmark,
+                        "first_candle_open_time_ms": bars[split].open_time,
+                        "last_candle_open_time_ms": bars[-1].open_time,
+                    },
                     "benchmarks": report["benchmarks"],
                     "cost_model": report["cost_model"],
                     "bar_count": len(bars),
+                    "split_index": split,
                     "not_live_trading": True,
                 })
             except Exception as exc:  # Keep a visible row; never silently drop a failed market.
@@ -83,13 +128,13 @@ def run_matrix(
     ranked = sorted(
         successes,
         key=lambda r: (
-            r["out_of_sample"]["net_return_percent"] if r["out_of_sample"] else float("-inf"),
-            -r["metrics"]["max_drawdown_percent"],
+            r["out_of_sample"]["metrics"]["net_return_percent"],
+            -r["out_of_sample"]["metrics"]["max_drawdown_percent"],
         ),
         reverse=True,
     )
     return {
-        "report_version": 1,
+        "report_version": 2,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "EMA20/EMA50/EMA200 trend alignment with RSI14 filter; fixed parameters",
@@ -102,28 +147,30 @@ def run_matrix(
             "initial_cash_per_market": float(initial_cash),
             "fee_rate_per_side": float(fee_rate),
             "slippage_bps_per_side": float(slippage_bps),
+            "in_sample_fraction": 0.70,
+            "out_of_sample_fraction": 0.30,
         },
         "summary": {
             "requested_markets": len(results),
             "successful_markets": len(successes),
             "failed_markets": len(results) - len(successes),
-            "ranking_basis": "out-of-sample net return, then lower full-period max drawdown; descriptive only",
+            "ranking_basis": "out-of-sample net return, then lower out-of-sample max drawdown; descriptive only",
         },
         "results": results,
         "oos_ranking": [
             {
                 "symbol": r["symbol"],
                 "interval": r["interval"],
-                "oos_net_return_percent": r["out_of_sample"]["net_return_percent"],
-                "full_period_max_drawdown_percent": r["metrics"]["max_drawdown_percent"],
-                "trade_count": r["metrics"]["trade_count"],
-                "buy_and_hold_return_percent": r["benchmarks"]["buy_and_hold_return_percent"],
+                "oos_net_return_percent": r["out_of_sample"]["metrics"]["net_return_percent"],
+                "oos_max_drawdown_percent": r["out_of_sample"]["metrics"]["max_drawdown_percent"],
+                "oos_buy_and_hold_return_percent": r["out_of_sample"]["buy_and_hold"]["net_return_percent"],
+                "trade_count": r["out_of_sample"]["metrics"]["trade_count"],
             }
             for r in ranked
-            if r["out_of_sample"] is not None
         ],
         "limitations": [
             "This is a fixed baseline, not an optimized or proven profitable strategy.",
+            "In-sample, out-of-sample, and buy-and-hold metrics use matching chronological date ranges and independent starting capital.",
             "A chronological holdout is not proof of future performance.",
             "Fees and slippage are estimates; spread, market impact, latency, partial fills, liquidity, and taxes are not modeled.",
             "Each symbol and interval is a separate hypothetical portfolio with its own initial cash.",

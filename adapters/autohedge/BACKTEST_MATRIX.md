@@ -14,7 +14,7 @@ A smaller smoke run:
 python -m adapters.autohedge.backtest_matrix --symbols BTCUSDT,ETHUSDT --intervals 1h,4h --start-date 2024-01-01 --limit 500 --output data/smoke-matrix.json
 ```
 
-The `--limit` option is a per-market maximum total candle count, not the Binance page size. Use `--start-date YYYY-MM-DD` to choose another UTC starting point. The version 7 JSON report retains failed markets, full-period metrics, separate in-sample and out-of-sample metrics, period-matched buy-and-hold comparisons, fee/slippage assumptions and the exact requested configuration. A failed fetch is never converted into a zero return. Each pair/timeframe is a separate hypothetical portfolio starting with the configured initial cash.
+The `--limit` option is a per-market maximum total candle count, not the Binance page size. Use `--start-date YYYY-MM-DD` to choose another UTC starting point. The version 10 JSON report retains failed markets, full-period metrics, separate in-sample and out-of-sample metrics, period-matched buy-and-hold comparisons, fee/slippage assumptions and the exact requested configuration. A failed fetch is never converted into a zero return. Each pair/timeframe is a separate hypothetical portfolio starting with the configured initial cash.
 
 ## Evaluation methodology
 

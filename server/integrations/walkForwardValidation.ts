@@ -42,6 +42,9 @@ export interface WalkForwardFoldResult {
 }
 
 export interface WalkForwardReport {
+  candidateId: string;
+  strategyVersion: string;
+  totalTestDays: number;
   mode: 'CHRONOLOGICAL_WALK_FORWARD_RESEARCH_ONLY';
   executionAllowed: false;
   eligibleForHumanReview: boolean;
@@ -98,8 +101,13 @@ export function validateWalkForward(
   trades: WalkForwardTrade[],
   assumptions: ExecutionCostAssumptions,
   startingCapitalUsd: number,
+  identity: { candidateId: string; strategyVersion: string },
   policy: WalkForwardPolicy = {},
 ): WalkForwardReport {
+  if (!identity || typeof identity.candidateId !== 'string' || !identity.candidateId.trim() ||
+      typeof identity.strategyVersion !== 'string' || !identity.strategyVersion.trim()) {
+    throw new Error('Walk-forward candidate ID and strategy version are required.');
+  }
   const validatedFolds = validateFolds(folds);
   if (!Array.isArray(trades) || !Number.isFinite(startingCapitalUsd) || startingCapitalUsd <= 0) {
     throw new Error('Trades and positive starting capital are required.');
@@ -174,6 +182,9 @@ export function validateWalkForward(
   const worstDrawdown = foldResults.length ? Math.max(...foldResults.map((fold) => fold.maxDrawdownFraction)) : null;
   if (mean === null || mean <= 0) reasons.push('Mean fold net return after stressed costs is not positive.');
   return {
+    candidateId: identity.candidateId,
+    strategyVersion: identity.strategyVersion,
+    totalTestDays: foldResults.reduce((sum, fold) => sum + fold.testDays, 0),
     mode: 'CHRONOLOGICAL_WALK_FORWARD_RESEARCH_ONLY',
     executionAllowed: false,
     eligibleForHumanReview: reasons.length === 0,

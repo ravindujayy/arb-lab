@@ -15,6 +15,7 @@ from .ema_trend_strategy import generate_ema_trend_signals
 from .historical_backtest import BacktestError, fetch_binance_spot_history, run_backtest
 from .walk_forward import run_walk_forward
 from .cost_sensitivity import run_cost_sensitivity
+from .research_strategies import STRATEGIES
 
 
 DEFAULT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
@@ -97,8 +98,28 @@ def run_matrix(
                 )
                 cost_sensitivity = run_cost_sensitivity(
                     bars, folds=5, initial_history_fraction=0.50,
-                    initial_cash=initial_cash,
+                    initial_cash=initial_cash, strategy_name="ema_trend",
                 )
+                strategy_comparison = {
+                    "ema_trend": {
+                        "walk_forward": walk_forward,
+                        "cost_sensitivity": cost_sensitivity,
+                    }
+                }
+                for candidate in ("donchian_breakout", "rsi_mean_reversion"):
+                    candidate_walk = run_walk_forward(
+                        bars, folds=5, initial_history_fraction=0.50,
+                        initial_cash=initial_cash, fee_rate=fee_rate,
+                        slippage_bps=slippage_bps, strategy_name=candidate,
+                    )
+                    candidate_costs = run_cost_sensitivity(
+                        bars, folds=5, initial_history_fraction=0.50,
+                        initial_cash=initial_cash, strategy_name=candidate,
+                    )
+                    strategy_comparison[candidate] = {
+                        "walk_forward": candidate_walk,
+                        "cost_sensitivity": candidate_costs,
+                    }
                 item.update({
                     "status": "success",
                     "first_candle_open_time_ms": bars[0].open_time,
@@ -120,7 +141,7 @@ def run_matrix(
                         "last_candle_open_time_ms": bars[-1].open_time,
                     },
                     "walk_forward": walk_forward,
-                    "walk_forward_cost_sensitivity": cost_sensitivity,
+                    "walk_forward_cost_sensitivity": cost_sensitivity,\n                    "strategy_comparison": strategy_comparison,
                     "benchmarks": report["benchmarks"],
                     "cost_model": report["cost_model"],
                     "bar_count": len(bars),
@@ -146,10 +167,10 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 4,
+        "report_version": 5,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
-        "strategy": "EMA20/EMA50/EMA200 trend alignment with RSI14 filter; fixed parameters",
+        "strategy": "Fixed-rule EMA trend, Donchian breakout, and RSI mean-reversion research comparison",
         "execution_model": "signal at candle close, next candle open; long-only",
         "configuration": {
             "symbols": list(normalized_symbols),
@@ -162,7 +183,7 @@ def run_matrix(
             "in_sample_fraction": 0.70,
             "out_of_sample_fraction": 0.30,
             "walk_forward_folds": 5,
-            "walk_forward_initial_history_fraction": 0.50,
+            "walk_forward_initial_history_fraction": 0.50,\n            "research_strategies": STRATEGIES,
             "cost_sensitivity_scenarios": [
                 {"name": "baseline", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 5.0},
                 {"name": "moderate", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 10.0},

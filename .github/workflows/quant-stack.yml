@@ -2,9 +2,22 @@ name: Validate Quant Stack Adapter
 
 on:
   pull_request:
+    branches:
+      - main
+      - integration/three-frameworks-paper
+    paths:
+      - 'adapters/quant-stack/**'
+      - '.github/workflows/quant-stack.yml'
   push:
     branches: [main, integration/nine-quant-repositories-paper]
+    paths:
+      - 'adapters/quant-stack/**'
+      - '.github/workflows/quant-stack.yml'
   workflow_dispatch:
+
+concurrency:
+  group: quant-stack-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   quant-stack:

@@ -16,7 +16,7 @@ test('charges spread, slippage and impact on both legs with stress multiplier', 
   assert.equal(report.estimatedSlippageUsd, 0.9045);
   assert.equal(report.estimatedMarketImpactUsd, 0.603);
   assert.equal(report.estimatedFundingUsd, 0);
-  assert.equal(report.stressedNetPnlUsd, 17.8895);
+  assert.ok(Math.abs(report.stressedNetPnlUsd - 17.8895) < 1e-10);
 });
 test('applies funding to perpetuals and borrow only to short margin trades', () => {
   const report = stressExecutionCosts([

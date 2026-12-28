@@ -16,6 +16,7 @@ from .research_strategies import (
     generate_donchian_breakout_signals,
     generate_rsi_mean_reversion_signals,
     generate_macd_momentum_signals,
+    generate_bollinger_breakout_signals,
 )
 
 
@@ -40,6 +41,11 @@ SCENARIOS = {
         {"fast_period": 12, "slow_period": 26, "signal_period": 9, "trend_period": 200},
         {"fast_period": 16, "slow_period": 32, "signal_period": 9, "trend_period": 250},
     ),
+    "bollinger_breakout": (
+        {"band_period": 15, "stddev_multiplier": 2.0, "trend_period": 150},
+        {"band_period": 20, "stddev_multiplier": 2.0, "trend_period": 200},
+        {"band_period": 25, "stddev_multiplier": 2.2, "trend_period": 250},
+    ),
 }
 
 GENERATORS = {
@@ -47,6 +53,7 @@ GENERATORS = {
     "donchian_breakout": generate_donchian_breakout_signals,
     "rsi_mean_reversion": generate_rsi_mean_reversion_signals,
     "macd_momentum": generate_macd_momentum_signals,
+    "bollinger_breakout": generate_bollinger_breakout_signals,
 }
 
 

@@ -37,6 +37,7 @@ import {
 } from './server/ai/geminiService.ts';
 import type { MarketInterval, StrategyStatus } from './src/aiTypes.ts';
 import quantStackRoutes from './server/integrations/quantStackRoutes.ts';
+import { collectFrameworkPaperEvidence } from './server/integrations/paperValidationEvidence.ts';
 
 import {
   ALLOWED_RPC_METHODS,
@@ -264,6 +265,20 @@ async function startServer() {
 
   app.get('/api/integrations/frameworks/paper', (_req: Request, res: Response) => {
     res.json(getFrameworkIntegrationStatus().paper);
+  });
+
+  app.get('/api/integrations/frameworks/paper/evidence', (_req: Request, res: Response) => {
+    try {
+      const paper = getFrameworkIntegrationStatus().paper;
+      res.json(collectFrameworkPaperEvidence(paper));
+    } catch (err) {
+      res.status(503).json({
+        mode: 'PAPER_LEDGER_EVIDENCE_ONLY',
+        executionAllowed: false,
+        error: err instanceof Error ? err.message : String(err),
+        failClosed: true,
+      });
+    }
   });
 
   app.post('/api/integrations/frameworks/paper/tick', async (_req: Request, res: Response) => {

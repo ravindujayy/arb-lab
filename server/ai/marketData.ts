@@ -1,3 +1,4 @@
+import { auditMarketDataIntegrity } from '../integrations/marketDataIntegrity.ts';
 import type {
   DataValidationReport,
   ExchangeSource,

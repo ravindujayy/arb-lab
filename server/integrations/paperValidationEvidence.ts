@@ -1,10 +1,12 @@
 /**
  * Read-only evidence extraction from the existing FrameworkPaperStore snapshot.
  *
- * This is a ledger-quality report, not a strategy attestation: the current
- * ledger does not persist strategy IDs/versions, daily equity snapshots,
- * spread/slippage/funding, or exchange fill records. Those gaps are explicit
- * and always keep this report ineligible for strategy promotion.
+ * This is a ledger-quality report, not a strategy attestation. New paper
+ * trades preserve strategy IDs/versions and the store records account-level
+ * daily equity snapshots. Legacy trades remain unattributed. The ledger still
+ * lacks evidenced spread/slippage/market impact, funding/borrow, exchange
+ * fills, and strategy-isolated daily equity. Those gaps keep this report
+ * ineligible for strategy promotion.
  */
 export interface PaperLedgerTrade {
   id: string;

@@ -10,6 +10,7 @@ import ccxt
 import numpy as np
 import pandas as pd
 import riskfolio as rp
+from statsmodels.tsa.stattools import coint
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
@@ -123,6 +124,19 @@ class PairsBacktestRequest(BaseModel):
         return value
 
 
+def _cointegration_pvalue(log_price_a: np.ndarray, log_price_b: np.ndarray) -> float:
+    """Engle-Granger residual-based cointegration p-value on prior observations only."""
+    if len(log_price_a) != len(log_price_b) or len(log_price_a) < 30:
+        return float("nan")
+    if not np.isfinite(log_price_a).all() or not np.isfinite(log_price_b).all():
+        return float("nan")
+    try:
+        _, pvalue, _ = coint(log_price_a, log_price_b, trend="c", autolag="aic")
+    except (ValueError, np.linalg.LinAlgError):
+        return float("nan")
+    return float(pvalue) if np.isfinite(pvalue) else float("nan")
+
+
 def _compound_trade_return(previous_return: float, period_return: float) -> float:
     """Compound sequential net returns for one continuously open trade."""
     return (1.0 + previous_return) * (1.0 + period_return) - 1.0
@@ -160,11 +174,24 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     total_gross = 0.0
     exposure_periods = 0
     beta_samples = []
+    cointegration_pvalues = []
+    cointegration_qualified_bars = 0
+    cointegration_rejected_bars = 0
+    cointegration_threshold = 0.05
 
     for i in range(req.lookback, len(a) - 1):
         # Fit hedge ratio using bars strictly before the decision bar.
         hist_a = a[i - req.lookback:i]
         hist_b = b[i - req.lookback:i]
+        # The Engle-Granger test uses only the trailing window available before this decision bar.
+        cointegration_pvalue = _cointegration_pvalue(hist_a, hist_b)
+        cointegration_pvalues.append(cointegration_pvalue)
+        cointegration_ok = np.isfinite(cointegration_pvalue) and cointegration_pvalue < cointegration_threshold
+        if cointegration_ok:
+            cointegration_qualified_bars += 1
+        else:
+            cointegration_rejected_bars += 1
+
         design = np.column_stack((np.ones(req.lookback), hist_b))
         alpha, beta = np.linalg.lstsq(design, hist_a, rcond=None)[0]
         if not np.isfinite(beta) or beta <= 0:
@@ -180,8 +207,8 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
                 z_score = 0.0
             else:
                 z_score = (current_spread - float(np.mean(residuals))) / spread_std
-                desired_position = position
-                if position == 0:
+                desired_position = position if cointegration_ok else 0
+                if position == 0 and cointegration_ok:
                     if z_score <= -req.entry_z:
                         desired_position = 1
                     elif z_score >= req.entry_z:
@@ -297,6 +324,10 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "winRatePct": (wins / len(completed_trades) * 100.0) if completed_trades else 0.0,
             "exposurePct": exposure_periods / len(returns_array) * 100.0,
             "averageHedgeRatio": float(np.mean(beta_samples)) if beta_samples else None,
+            "cointegrationPValueThreshold": cointegration_threshold,
+            "cointegrationQualifiedBars": cointegration_qualified_bars,
+            "cointegrationRejectedBars": cointegration_rejected_bars,
+            "averageRollingCointegrationPValue": float(np.nanmean(cointegration_pvalues)) if np.isfinite(cointegration_pvalues).any() else None,
             "endingEquityFromOne": final_equity,
         },
         "equityCurve": [float(x) for x in equity_curve[-500:]],
@@ -304,7 +335,8 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "Rolling hedge ratios and z-scores use only observations available before each decision bar.",
             "A position decided at a candle close is applied to the following candle.",
             "This is a simplified close-to-close model; it does not simulate order-book depth, partial fills, funding changes or exchange outages.",
-            "Pairs relationships can break. Validate cointegration/stationarity and walk-forward stability before considering promotion.",
+            "New entries require a trailing-window Engle-Granger cointegration p-value below 0.05; the test uses prior bars only. This rolling filter is not proof of a stable relationship and overlapping tests create selection risk.",
+            "The Engle-Granger filter is a residual-based cointegration test, not a standalone proof of spread stationarity or future stability; use multiple-testing-aware pair selection and walk-forward validation.",
             "Any position still open at the final evaluated close is forcibly liquidated and its estimated exit cost is included.",
             "No live orders are created and no profitability is guaranteed.",
         ],

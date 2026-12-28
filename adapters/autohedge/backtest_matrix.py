@@ -14,6 +14,7 @@ from typing import Sequence
 from .ema_trend_strategy import generate_ema_trend_signals
 from .historical_backtest import BacktestError, fetch_binance_spot_history, run_backtest
 from .walk_forward import run_walk_forward
+from .cost_sensitivity import run_cost_sensitivity
 
 
 DEFAULT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT")
@@ -94,6 +95,10 @@ def run_matrix(
                     bars, folds=5, initial_history_fraction=0.50,
                     initial_cash=initial_cash, fee_rate=fee_rate, slippage_bps=slippage_bps,
                 )
+                cost_sensitivity = run_cost_sensitivity(
+                    bars, folds=5, initial_history_fraction=0.50,
+                    initial_cash=initial_cash,
+                )
                 item.update({
                     "status": "success",
                     "first_candle_open_time_ms": bars[0].open_time,
@@ -115,6 +120,7 @@ def run_matrix(
                         "last_candle_open_time_ms": bars[-1].open_time,
                     },
                     "walk_forward": walk_forward,
+                    "walk_forward_cost_sensitivity": cost_sensitivity,
                     "benchmarks": report["benchmarks"],
                     "cost_model": report["cost_model"],
                     "bar_count": len(bars),
@@ -140,7 +146,7 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 3,
+        "report_version": 4,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "EMA20/EMA50/EMA200 trend alignment with RSI14 filter; fixed parameters",
@@ -157,12 +163,18 @@ def run_matrix(
             "out_of_sample_fraction": 0.30,
             "walk_forward_folds": 5,
             "walk_forward_initial_history_fraction": 0.50,
+            "cost_sensitivity_scenarios": [
+                {"name": "baseline", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 5.0},
+                {"name": "moderate", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 10.0},
+                {"name": "stress", "fee_rate_per_side": 0.0015, "slippage_bps_per_side": 20.0},
+            ],
         },
         "summary": {
             "requested_markets": len(results),
             "successful_markets": len(successes),
             "failed_markets": len(results) - len(successes),
             "walk_forward_successful_markets": sum(1 for row in successes if row.get("walk_forward", {}).get("status") == "success"),
+            "cost_sensitivity_successful_markets": sum(1 for row in successes if len(row.get("walk_forward_cost_sensitivity", {}).get("scenarios", [])) == 3),
             "ranking_basis": "out-of-sample net return, then lower out-of-sample max drawdown; descriptive only",
         },
         "results": results,

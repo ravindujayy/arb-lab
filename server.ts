@@ -39,6 +39,7 @@ import type { MarketInterval, StrategyStatus } from './src/aiTypes.ts';
 import quantStackRoutes from './server/integrations/quantStackRoutes.ts';
 import { collectFrameworkPaperEvidence } from './server/integrations/paperValidationEvidence.ts';
 import { authenticateResearchRunner, parseResearchRunnerKeys, ResearchEvidenceStore } from './server/integrations/researchEvidenceStore.ts';
+import { evaluateStoredResearchEvidence } from './server/integrations/storedEvidenceEvaluation.ts';
 
 import {
   ALLOWED_RPC_METHODS,
@@ -289,6 +290,29 @@ async function startServer() {
       res.json({ mode: 'RESEARCH_EVIDENCE_PROVENANCE_ONLY', executionAllowed: false, records: store.list(limit) });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : String(err), failClosed: true });
+    }
+  });
+
+  app.post('/api/research/evidence/:recordSha256/evaluate', (req: Request, res: Response) => {
+    try {
+      const store = new ResearchEvidenceStore(process.env.RESEARCH_EVIDENCE_STORE_DIR);
+      const record = store.get(req.params.recordSha256);
+      if (!record) {
+        res.status(404).json({ error: 'Verified research evidence record not found.', failClosed: true, executionAllowed: false });
+        return;
+      }
+      const result = evaluateStoredResearchEvidence(record, {
+        candidateId: String(req.body?.candidateId ?? ''),
+        strategyVersion: String(req.body?.strategyVersion ?? ''),
+        strategySourceSha256: String(req.body?.strategySourceSha256 ?? ''),
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(422).json({
+        error: err instanceof Error ? err.message : String(err),
+        failClosed: true,
+        executionAllowed: false,
+      });
     }
   });
 

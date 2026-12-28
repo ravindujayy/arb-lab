@@ -42,19 +42,19 @@ test('invalid, negative, and non-finite risk values fail closed to bounded minim
     volatilityFreezePct: -5,
     trailingStopEnabled: 'yes' as unknown as boolean,
   }, defaults);
-  assert.equal(sanitized.riskPerTradePct, 0.01);
+  assert.equal(sanitized.riskPerTradePct, 0);
   assert.equal(sanitized.maxTotalExposurePct, defaults.maxTotalExposurePct);
   assert.equal(sanitized.maxPositionPct, defaults.maxPositionPct);
-  assert.equal(sanitized.maxConcurrentPositions, 1);
-  assert.equal(sanitized.dailyLossLimitPct, 0.1);
+  assert.equal(sanitized.maxConcurrentPositions, 0);
+  assert.equal(sanitized.dailyLossLimitPct, 0);
   assert.equal(sanitized.maxDrawdownPct, defaults.maxDrawdownPct);
-  assert.equal(sanitized.maxCorrelationExposure, 1);
+  assert.equal(sanitized.maxCorrelationExposure, 0);
   assert.equal(sanitized.volatilityThrottleHighPct, defaults.volatilityThrottleHighPct);
-  assert.equal(sanitized.volatilityFreezePct, 0.1);
+  assert.equal(sanitized.volatilityFreezePct, 0);
   assert.equal(sanitized.trailingStopEnabled, defaults.trailingStopEnabled);
 });
 
-test('valid tighter limits are preserved and discrete limits are integer normalized', () => {
+test('valid tighter limits, including zero, are preserved and discrete limits are integer normalized', () => {
   const defaults = createDefaultAdaptiveConfig().risk;
   const sanitized = sanitizeAdaptiveRiskConfig({
     ...defaults,
@@ -75,4 +75,10 @@ test('valid tighter limits are preserved and discrete limits are integer normali
   assert.equal(sanitized.maxDrawdownPct, 5);
   assert.equal(sanitized.maxCorrelationExposure, 1);
   assert.equal(sanitized.trailingStopEnabled, false);
+  const zeroTight = sanitizeAdaptiveRiskConfig({ ...defaults, riskPerTradePct: 0, dailyLossLimitPct: 0, maxDrawdownPct: 0, maxConcurrentPositions: 0, maxCorrelationExposure: 0 }, defaults);
+  assert.equal(zeroTight.riskPerTradePct, 0);
+  assert.equal(zeroTight.dailyLossLimitPct, 0);
+  assert.equal(zeroTight.maxDrawdownPct, 0);
+  assert.equal(zeroTight.maxConcurrentPositions, 0);
+  assert.equal(zeroTight.maxCorrelationExposure, 0);
 });

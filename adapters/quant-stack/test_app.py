@@ -3,7 +3,8 @@ from fastapi.testclient import TestClient
 import app as quant_app
 
 
-client = TestClient(quant_app.app)
+quant_app.API_KEY = "test-key"
+client = TestClient(quant_app.app, headers={"Authorization": "Bearer test-key"})
 
 
 def test_health_is_research_only():

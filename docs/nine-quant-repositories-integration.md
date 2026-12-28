@@ -29,12 +29,14 @@ The Python service is at `adapters/quant-stack/`.
 - `GET /health`
 - `POST /v1/market/snapshot` — CCXT public OHLCV, completed candles only.
 - `POST /v1/portfolio/optimize` — Riskfolio-Lib historical CVaR minimum-risk weights.
+- `POST /v1/strategies/pairs-backtest` — rolling OLS/z-score pairs research with explicit fees, slippage and borrow assumptions.
 
 Arb Lab exposes the service through:
 
 - `GET /api/quant-stack/status`
 - `POST /api/quant-stack/market/snapshot`
 - `POST /api/quant-stack/portfolio/optimize`
+- `POST /api/quant-stack/strategies/pairs-backtest`
 
 Set server-side secrets:
 

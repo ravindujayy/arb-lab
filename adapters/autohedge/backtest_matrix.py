@@ -1,4 +1,4 @@
-"""Run a reproducible Binance Spot EMA strategy backtest matrix.
+"""Run a reproducible Binance Spot fixed-rule research strategy matrix.
 
 Sequential public-data fetches are intentional to avoid unnecessary API load.
 This is research-only and never submits exchange orders.
@@ -213,7 +213,7 @@ def run_matrix(
         "report_version": 9,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
-        "strategy": "Fixed-rule EMA trend, Donchian breakout, and RSI mean-reversion research comparison",
+        "strategy": "Fixed-rule EMA trend, Donchian breakout, RSI mean-reversion, and MACD momentum research comparison",
         "execution_model": "signal at candle close, next candle open; long-only",
         "configuration": {
             "symbols": list(normalized_symbols),

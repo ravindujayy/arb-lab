@@ -20,6 +20,59 @@ def make_bars(count=80):
 
 
 class HistoricalBacktestTests(unittest.TestCase):
+    @patch("time.sleep", return_value=None)
+    @patch("httpx.Client")
+    def test_paginated_history_fetches_multiple_1000_candle_pages(self, client_factory, _sleep):
+        class Response:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self.payload
+
+        class FakeClient:
+            def __init__(self):
+                self.kline_calls = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def get(self, url, params=None):
+                if url.endswith("exchangeInfo"):
+                    return Response({"symbols": [{
+                        "status": "TRADING",
+                        "quoteAsset": "USDT",
+                        "isSpotTradingAllowed": True,
+                    }]})
+                self.kline_calls += 1
+                start = int(params["startTime"])
+                count = 1000 if self.kline_calls == 1 else 5
+                rows = []
+                for i in range(count):
+                    timestamp = start + i * 60_000
+                    price = 100.0 + i * 0.01
+                    rows.append([
+                        timestamp, str(price), str(price * 1.01),
+                        str(price * 0.99), str(price), "10",
+                        timestamp + 59_999, "100", 1, "5", "50", "0",
+                    ])
+                return Response(rows)
+
+        fake = FakeClient()
+        client_factory.return_value = fake
+        bars = fetch_binance_spot_history(
+            "BTCUSDT", "1m", start_time_ms=1_000_000, max_candles=1200
+        )
+        self.assertEqual(len(bars), 1005)
+        self.assertEqual(fake.kline_calls, 2)
+        self.assertGreater(bars[-1].open_time, bars[0].open_time)
+
     def test_long_signal_executes_next_bar_and_reports_costs(self):
         bars = make_bars()
         signals = ["HOLD"] * len(bars)

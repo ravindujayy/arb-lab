@@ -120,6 +120,44 @@ def test_pairs_backtest_is_research_only_and_accounts_for_costs():
     assert len(payload["equityCurve"]) <= 500
 
 
+def test_pairs_backtest_forcibly_closes_final_open_position():
+    import numpy as np
+
+    rng = np.random.default_rng(7)
+    common = np.cumsum(rng.normal(0.0002, 0.004, 420))
+    spread = 0.045 * np.sin(np.arange(420) * 2 * np.pi / 36)
+    prices_a = np.exp(common + spread)
+    prices_b = np.exp(common)
+    # The final decision bar is deliberately pushed beyond the entry threshold.
+    # It is excluded from the rolling fit, so this creates a final-bar entry.
+    prices_a[-2] *= np.exp(-0.25)
+
+    response = client.post(
+        "/v1/strategies/pairs-backtest",
+        json={
+            "asset_a": "ETH/USDT",
+            "asset_b": "BTC/USDT",
+            "prices_a": prices_a.tolist(),
+            "prices_b": prices_b.tolist(),
+            "timeframe": "1h",
+            "lookback": 60,
+            "entry_z": 1.5,
+            "exit_z": 0.3,
+            "stop_z": 3.5,
+            "fee_bps": 5,
+            "slippage_bps": 3,
+            "borrow_bps_per_day": 2,
+        },
+    )
+
+    assert response.status_code == 200
+    metrics = response.json()["metrics"]
+    assert metrics["forcedLiquidationAtEnd"] is True
+    assert metrics["openPositionAtEnd"] is False
+    assert metrics["completedTrades"] >= 1
+    assert metrics["estimatedCostsPct"] > 0
+
+
 def test_pairs_backtest_rejects_misaligned_price_series():
     response = client.post(
         "/v1/strategies/pairs-backtest",

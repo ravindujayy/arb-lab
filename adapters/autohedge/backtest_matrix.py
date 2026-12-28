@@ -15,6 +15,7 @@ from .ema_trend_strategy import generate_ema_trend_signals
 from .historical_backtest import BacktestError, fetch_binance_spot_history, run_backtest
 from .walk_forward import run_walk_forward
 from .cost_sensitivity import run_cost_sensitivity
+from .parameter_sensitivity import run_parameter_sensitivity
 from .research_strategies import (
     STRATEGIES,
     generate_donchian_breakout_signals,
@@ -135,6 +136,10 @@ def run_matrix(
                     }
                     strategy_reports[candidate] = candidate_report
 
+                parameter_sensitivity = run_parameter_sensitivity(
+                    bars, split, initial_cash=initial_cash,
+                    fee_rate=fee_rate, slippage_bps=slippage_bps,
+                )
                 report = strategy_reports["ema_trend"]
                 walk_forward = strategy_comparison["ema_trend"]["walk_forward"]
                 cost_sensitivity = strategy_comparison["ema_trend"]["cost_sensitivity"]
@@ -163,6 +168,7 @@ def run_matrix(
                     "walk_forward": walk_forward,
                     "walk_forward_cost_sensitivity": cost_sensitivity,
                     "strategy_comparison": strategy_comparison,
+                    "parameter_sensitivity": parameter_sensitivity,
                     "benchmarks": report["benchmarks"],
                     "cost_model": report["cost_model"],
                     "bar_count": len(bars),
@@ -188,7 +194,7 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 6,
+        "report_version": 7,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "Fixed-rule EMA trend, Donchian breakout, and RSI mean-reversion research comparison",
@@ -206,6 +212,8 @@ def run_matrix(
             "walk_forward_folds": 5,
             "walk_forward_initial_history_fraction": 0.50,
             "research_strategies": STRATEGIES,
+            "parameter_sensitivity_profiles_per_strategy": 3,
+            "parameter_sensitivity_is_descriptive_only": True,
             "cost_sensitivity_scenarios": [
                 {"name": "baseline", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 5.0},
                 {"name": "moderate", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 10.0},
@@ -258,6 +266,7 @@ def run_matrix(
             "All three candidates receive matching 70/30 chronological holdouts, period-matched buy-and-hold benchmarks, and independent starting capital.",
             "Rolling walk-forward folds are independent portfolios with equal-weight descriptive fold statistics, not a compounded account curve.",
             "A chronological holdout or rolling walk-forward result is not proof of future performance.",
+            "Parameter sensitivity profiles reuse the same holdout and are descriptive only; they are not independent validation or a basis for selecting parameters.",
             "Fees and slippage are estimates; spread, market impact, latency, partial fills, liquidity, and taxes are not modeled.",
             "Each symbol and interval is a separate hypothetical portfolio with its own initial cash.",
             "Failed markets remain in the report and must not be interpreted as zero-return markets.",

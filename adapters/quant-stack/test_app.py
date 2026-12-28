@@ -234,3 +234,53 @@ def test_pairs_trade_returns_compound_sequentially():
     # The exit cost is applied to the compounded position return as another period.
     after_exit_cost = quant_app._compound_trade_return(compounded, -0.01)
     assert abs(after_exit_cost - 0.1979) < 1e-12
+
+
+def test_engle_granger_filter_distinguishes_stationary_spread_from_independent_walks():
+    import numpy as np
+
+    rng = np.random.default_rng(20261228)
+    common = np.cumsum(rng.normal(0, 0.01, 600))
+    stationary_noise = np.zeros(600)
+    innovations = rng.normal(0, 0.015, 600)
+    for i in range(1, len(stationary_noise)):
+        stationary_noise[i] = 0.35 * stationary_noise[i - 1] + innovations[i]
+    cointegrated_a = common + stationary_noise
+    cointegrated_b = common
+    independent_a = np.cumsum(rng.normal(0, 0.01, 600))
+    independent_b = np.cumsum(rng.normal(0, 0.01, 600))
+
+    assert quant_app._cointegration_pvalue(cointegrated_a, cointegrated_b) < 0.05
+    assert quant_app._cointegration_pvalue(independent_a, independent_b) >= 0.05
+
+
+def test_pairs_backtest_reports_cointegration_gate():
+    import numpy as np
+
+    rng = np.random.default_rng(91)
+    common = np.cumsum(rng.normal(0.0001, 0.004, 360))
+    stationary_spread = np.zeros(360)
+    noise = rng.normal(0, 0.02, 360)
+    for i in range(1, len(stationary_spread)):
+        stationary_spread[i] = 0.4 * stationary_spread[i - 1] + noise[i]
+    response = client.post(
+        "/v1/strategies/pairs-backtest",
+        json={
+            "asset_a": "ETH/USDT",
+            "asset_b": "BTC/USDT",
+            "prices_a": np.exp(common + stationary_spread).tolist(),
+            "prices_b": np.exp(common).tolist(),
+            "timeframe": "1h",
+            "lookback": 120,
+            "entry_z": 1.5,
+            "exit_z": 0.3,
+            "stop_z": 3.5,
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    metrics = payload["metrics"]
+    assert metrics["cointegrationPValueThreshold"] == 0.05
+    assert metrics["cointegrationQualifiedBars"] + metrics["cointegrationRejectedBars"] == payload["barsEvaluated"] + 1
+    assert metrics["cointegrationQualifiedBars"] > 0
+    assert any("Engle-Granger" in warning for warning in payload["warnings"])

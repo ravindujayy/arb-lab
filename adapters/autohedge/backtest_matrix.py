@@ -138,14 +138,7 @@ def run_matrix(
                 report = strategy_reports["ema_trend"]
                 walk_forward = strategy_comparison["ema_trend"]["walk_forward"]
                 cost_sensitivity = strategy_comparison["ema_trend"]["cost_sensitivity"]
-                in_sample_report = run_backtest(
-                    bars[:split],
-                    signals[:split],
-                    initial_cash=initial_cash,
-                    fee_rate=fee_rate,
-                    slippage_bps=slippage_bps,
-                    _include_out_of_sample=False,
-                )
+                in_sample_report = {"metrics": strategy_comparison["ema_trend"]["in_sample"]["metrics"]}
                 oos_benchmark = strategy_comparison["ema_trend"]["chronological_holdout"]["buy_and_hold"]
                 item.update({
                     "status": "success",

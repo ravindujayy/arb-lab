@@ -3,7 +3,7 @@ name: Validate Quant Stack Adapter
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, integration/nine-quant-repositories-paper]
   workflow_dispatch:
 
 jobs:

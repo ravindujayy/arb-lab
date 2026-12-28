@@ -31,6 +31,13 @@ class TradeDiagnosticsTests(unittest.TestCase):
         self.assertEqual(regimes[20]["regime"], "normal_volatility_uptrend")
         self.assertEqual(len(regimes), len(bars))
 
+    def test_regime_labels_are_prefix_invariant_no_future_data(self):
+        bars = make_bars()
+        full = classify_market_regimes(bars)
+        for end in range(21, len(bars) + 1):
+            prefix = classify_market_regimes(bars[:end])
+            self.assertEqual(prefix[-1], full[end - 1])
+
     def test_trade_is_attributed_to_previous_completed_bar(self):
         bars = make_bars()
         trades = [{

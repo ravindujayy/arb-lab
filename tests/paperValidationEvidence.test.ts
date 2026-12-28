@@ -65,3 +65,24 @@ test('flags a ledger at the 2,000-record retention limit', () => {
 test('rejects malformed ledger snapshots', () => {
   assert.throws(() => collectFrameworkPaperEvidence(snapshot({ startingCashUsd: 0 })), /Invalid framework paper ledger/);
 });
+
+test('preserves strategy identity for newly recorded trades and exposes account daily snapshots', () => {
+  const attributed = snapshot({
+    trades: [
+      { ...trade('b1', 'BUY', -1, 0), signalId: 'sig-1', strategyId: 'mean-revert', strategyVersion: 'v2', timeframe: '5m' },
+      { ...trade('s1', 'SELL', 40, 1), signalId: 'sig-1', strategyId: 'mean-revert', strategyVersion: 'v2', timeframe: '5m' },
+    ],
+    dailyEquitySnapshots: [
+      { date: '2026-01-01', timestamp: '2026-01-01T23:59:00.000Z', equityUsd: 10_000, cashUsd: 9_000, openPositionCount: 1 },
+      { date: '2026-01-02', timestamp: '2026-01-02T23:59:00.000Z', equityUsd: 10_040, cashUsd: 10_040, openPositionCount: 0 },
+    ],
+  });
+  const report = collectFrameworkPaperEvidence(attributed);
+  assert.equal(report.sources[0].strategyId, 'mean-revert');
+  assert.equal(report.sources[0].strategyVersion, 'v2');
+  assert.equal(report.sources[0].timeframe, '5m');
+  assert.equal(report.sources[0].strategyIdentityVerified, true);
+  assert.equal(report.dailyEquitySnapshotCount, 2);
+  assert.equal(report.dailyEquitySnapshots[1].equityUsd, 10_040);
+  assert.equal(report.sources[0].sharpeRatio, null);
+});

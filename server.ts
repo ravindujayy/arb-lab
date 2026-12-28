@@ -36,6 +36,7 @@ import {
   summarizeOptimizationWithGemini,
 } from './server/ai/geminiService.ts';
 import type { MarketInterval, StrategyStatus } from './src/aiTypes.ts';
+import quantStackRoutes from './server/integrations/quantStackRoutes.ts';
 
 import {
   ALLOWED_RPC_METHODS,
@@ -136,6 +137,7 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '256kb' }));
+  app.use('/api/quant-stack', quantStackRoutes);
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });

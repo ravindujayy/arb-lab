@@ -149,6 +149,41 @@ export function computeTradeFunding(params: {
 }
 
 /**
+ * Charges historical perpetual funding only at actual settlement timestamps crossed
+ * while the position was open. If historical coverage is not complete, explicitly
+ * uses the configured prorated estimate instead of treating partial history as zero.
+ */
+export function computeTradeFunding(params: {
+  notionalUsd: number;
+  entryTime: number;
+  exitTime: number;
+  side: 'LONG' | 'SHORT';
+  fundingHistory: HistoricalFundingRate[];
+  fundingHistoryStatus: ScalpFundingStatus;
+  fallbackRate8h: number;
+  fallbackPeriods: number;
+  costMultiplier?: number;
+}): { fundingUsd: number; source: ScalpTradeRecord['fundingSource'] } {
+  const {
+    notionalUsd, entryTime, exitTime, side, fundingHistory,
+    fundingHistoryStatus, fallbackRate8h, fallbackPeriods, costMultiplier = 1,
+  } = params;
+  if (fundingHistoryStatus === 'AVAILABLE') {
+    const settledRate = fundingHistory
+      .filter((rate) => rate.fundingTime > entryTime && rate.fundingTime <= exitTime)
+      .reduce((sum, rate) => sum + rate.fundingRate * costMultiplier, 0);
+    return {
+      fundingUsd: notionalUsd * computeSignedFundingFraction(settledRate, 1, side),
+      source: 'historical',
+    };
+  }
+  return {
+    fundingUsd: notionalUsd * computeSignedFundingFraction(fallbackRate8h, fallbackPeriods, side),
+    source: 'estimated_fallback',
+  };
+}
+
+/**
  * Shared estimated perpetual funding periods helper (in 8h funding intervals).
  */
 export function computeEstimatedFundingPeriods(interval: ScalpInterval, maxHoldBars: number): number {

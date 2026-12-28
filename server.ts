@@ -59,6 +59,21 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 
+function authorizeResearchEvidenceRequest(req: Request, res: Response): boolean {
+  try {
+    const runnerId = req.header('x-research-runner-id') || '';
+    const keys = parseResearchRunnerKeys(process.env.RESEARCH_RUNNER_KEYS_JSON);
+    if (!authenticateResearchRunner(req.header('authorization'), runnerId, keys)) {
+      res.status(401).json({ error: 'Research evidence access authentication failed.', failClosed: true, executionAllowed: false });
+      return false;
+    }
+    return true;
+  } catch {
+    res.status(401).json({ error: 'Research evidence access is not configured.', failClosed: true, executionAllowed: false });
+    return false;
+  }
+}
+
 // Official Arbitrum One WETH/USDC 0.05% pool & token addresses for read-only diagnostics
 const VERIFY_WETH_ADDRESS = '0x82af49447d8a07e3bd95bd0d56f35241523fbab1';
 const VERIFY_USDC_ADDRESS = '0xaf88d065e77c8cc2239327c5edb3a432268e5831';
@@ -284,6 +299,7 @@ async function startServer() {
   });
 
   app.get('/api/research/evidence', (req: Request, res: Response) => {
+    if (!authorizeResearchEvidenceRequest(req, res)) return;
     const limit = Number(req.query.limit ?? 50);
     try {
       const store = new ResearchEvidenceStore(process.env.RESEARCH_EVIDENCE_STORE_DIR);
@@ -294,6 +310,7 @@ async function startServer() {
   });
 
   app.post('/api/research/evidence/:recordSha256/evaluate', (req: Request, res: Response) => {
+    if (!authorizeResearchEvidenceRequest(req, res)) return;
     try {
       const store = new ResearchEvidenceStore(process.env.RESEARCH_EVIDENCE_STORE_DIR);
       const record = store.get(req.params.recordSha256);
@@ -317,6 +334,7 @@ async function startServer() {
   });
 
   app.get('/api/research/evidence/:recordSha256', (req: Request, res: Response) => {
+    if (!authorizeResearchEvidenceRequest(req, res)) return;
     const store = new ResearchEvidenceStore(process.env.RESEARCH_EVIDENCE_STORE_DIR);
     const record = store.get(req.params.recordSha256);
     if (!record) { res.status(404).json({ error: 'Verified research evidence record not found.' }); return; }

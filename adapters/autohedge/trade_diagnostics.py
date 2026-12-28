@@ -95,8 +95,8 @@ def _trade_summary(trades: list[dict[str, Any]]) -> dict[str, Any]:
         "profit_factor": round(gross_profit / gross_loss, 6) if gross_loss else (None if not gross_profit else "infinite"),
         "average_holding_bars": round(mean([int(t["holding_bars"]) for t in trades]), 4) if trades else 0.0,
         "median_holding_bars": median([int(t["holding_bars"]) for t in trades]) if trades else 0,
-        "average_mae_percent": round(mean([float(t["mae_percent"]) for t in trades]), 6) if trades else None,
-        "average_mfe_percent": round(mean([float(t["mfe_percent"]) for t in trades]), 6) if trades else None,
+        "average_mae_percent": round(mean([float(t["mae_percent"]) for t in trades if t["mae_percent"] is not None]), 6) if any(t["mae_percent"] is not None for t in trades) else None,
+        "average_mfe_percent": round(mean([float(t["mfe_percent"]) for t in trades if t["mfe_percent"] is not None]), 6) if any(t["mfe_percent"] is not None for t in trades) else None,
         "sample_warning": "Small sample: fewer than 30 trades." if len(trades) < 30 else None,
     }
 
@@ -122,13 +122,23 @@ def run_trade_diagnostics(
         if exit_index < entry_index:
             raise ValueError("Trade exit cannot precede entry")
         decision_index = max(0, entry_index - 1)
-        window = bars[entry_index:exit_index + 1]
+        # The exit candle is excluded because an open/intrabar exit timestamp
+        # does not reveal the later high/low ordering within that candle.
+        # End-of-test exits occur at the final close, so that candle is complete.
+        excursion_end = exit_index + 1 if trade.get("exit_reason") == "end_of_test" else exit_index
+        excursion_bars = bars[entry_index:excursion_end]
         entry_price = float(trade["entry_price"])
         trade["entry_regime"] = regimes[decision_index]["regime"]
         trade["entry_regime_timestamp"] = regimes[decision_index]["open_time"]
-        trade["holding_bars"] = len(window)
-        trade["mae_percent"] = round((min(bar.low for bar in window) / entry_price - 1.0) * 100.0, 6)
-        trade["mfe_percent"] = round((max(bar.high for bar in window) / entry_price - 1.0) * 100.0, 6)
+        trade["holding_bars"] = exit_index - entry_index + 1
+        trade["mae_percent"] = (
+            round((min(bar.low for bar in excursion_bars) / entry_price - 1.0) * 100.0, 6)
+            if excursion_bars else None
+        )
+        trade["mfe_percent"] = (
+            round((max(bar.high for bar in excursion_bars) / entry_price - 1.0) * 100.0, 6)
+            if excursion_bars else None
+        )
         enriched.append(trade)
 
     by_regime: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -156,7 +166,7 @@ def run_trade_diagnostics(
         "limitations": [
             "Entry regime is the last fully completed candle before the next-open entry; no future candle is used.",
             "Regime thresholds are fixed descriptive labels, not optimized trading filters.",
-            "MAE/MFE use candle high/low ranges and cannot reconstruct intrabar tick order or exact post-fill paths.",
+            "MAE/MFE use only completed candles before the exit candle (except end-of-test exits at the final close); they cannot reconstruct intrabar tick order or exact post-fill paths.",
             "OHLCV-only data cannot model spread, market impact, partial fills, liquidity or latency.",
             "Small trade samples are explicitly flagged and do not establish a reliable edge.",
         ],

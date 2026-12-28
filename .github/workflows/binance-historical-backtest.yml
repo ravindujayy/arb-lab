@@ -23,6 +23,8 @@ on:
       - "adapters/autohedge/tests/test_trade_diagnostics.py"
       - "adapters/autohedge/tests/test_statistical_validation.py"
       - "adapters/autohedge/tests/test_portfolio_risk.py"
+      - "adapters/autohedge/cross_exchange_data.py"
+      - "adapters/autohedge/tests/test_cross_exchange_data.py"
       - "adapters/autohedge/BACKTEST_MATRIX.md"
       - ".github/workflows/binance-historical-backtest.yml"
   workflow_dispatch:

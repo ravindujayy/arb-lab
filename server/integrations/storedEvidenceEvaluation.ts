@@ -1,3 +1,4 @@
+import { verifyIndependentResearchArtifacts } from './independentResearchArtifacts.ts';
 import type { ResearchEvidenceEnvelope } from './researchEvidenceProvenance.ts';
 import { verifyResearchEvidenceEnvelope } from './researchEvidenceProvenance.ts';
 import {
@@ -36,6 +37,15 @@ export function evaluateStoredResearchEvidence(
     throw new Error('Candidate evidence identity does not match the authenticated provenance envelope.');
   }
 
+  const independentArtifactVerification = envelope.report.independentArtifacts &&
+    typeof envelope.report.independentArtifacts === 'object' &&
+    !Array.isArray(envelope.report.independentArtifacts)
+    ? verifyIndependentResearchArtifacts(
+        envelope.report.independentArtifacts as Record<string, unknown>,
+        { candidateId: envelope.candidateId, strategyVersion: envelope.strategyVersion },
+      )
+    : null;
+
   const evaluation = evaluateStrategyCandidate(evidence, policy);
   return {
     mode: 'STORED_RESEARCH_EVIDENCE_EVALUATION_ONLY' as const,
@@ -47,6 +57,7 @@ export function evaluateStoredResearchEvidence(
     runnerId: envelope.runner.id,
     attestationLevel: 'AUTHENTICATED_SHARED_SECRET_RUNNER_ASSERTION' as const,
     independentlyVerified: false as const,
+    independentArtifactVerification,
     evaluation: {
       ...evaluation,
       // A runner's claims are not independent validation. Keep the candidate

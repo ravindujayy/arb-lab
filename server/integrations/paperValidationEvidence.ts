@@ -120,9 +120,12 @@ export function collectFrameworkPaperEvidence(
   const groups = new Map<string, PaperLedgerTrade[]>();
   for (const trade of snapshot.trades) {
     if (!validTrade(trade)) continue;
-    const identity = trade.strategyId && trade.strategyVersion
-      ? `${trade.source}|${trade.strategyId}|${trade.strategyVersion}|${trade.timeframe ?? 'unknown'}`
-      : `${trade.source}|legacy-unattributed`;
+    // JSON tuple encoding avoids collisions if upstream identifiers contain separators.
+    const identity = JSON.stringify(
+      trade.strategyId && trade.strategyVersion
+        ? [trade.source, trade.strategyId, trade.strategyVersion, trade.timeframe ?? 'unknown']
+        : [trade.source, 'legacy-unattributed', null, null],
+    );
     const rows = groups.get(identity) ?? [];
     rows.push(trade);
     groups.set(identity, rows);
@@ -131,7 +134,7 @@ export function collectFrameworkPaperEvidence(
   const sources: PaperSourceEvidence[] = [];
   for (const [identity, rows] of groups) {
     const ordered = [...rows].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
-    const [source, strategyId, strategyVersion, timeframe] = identity.split('|');
+    const [source, strategyId, strategyVersion, timeframe] = JSON.parse(identity) as [string, string, string | null, string | null];
     const openBuys = new Map<string, PaperLedgerTrade[]>();
     const closed: Array<{ pnl: number; timestamp: number }> = [];
     let unmatchedSells = 0;
@@ -149,11 +152,20 @@ export function collectFrameworkPaperEvidence(
         continue;
       }
       const queue = openBuys.get(key) ?? [];
-      const entry = queue.shift();
+      const entry = queue[0];
       if (!entry) {
         unmatchedSells += 1;
         continue;
       }
+      // This ledger currently closes full positions. Refuse to pair partial or
+      // mismatched quantities as a completed round trip; preserve the BUY so a
+      // later exact-quantity SELL can still be matched.
+      const quantityTolerance = Math.max(1, entry.quantity, trade.quantity) * 1e-8;
+      if (Math.abs(entry.quantity - trade.quantity) > quantityTolerance) {
+        unmatchedSells += 1;
+        continue;
+      }
+      queue.shift();
       if (queue.length === 0) openBuys.delete(key);
       // The store's SELL realizedPnlUsd already includes both entry and exit fees.
       closed.push({ pnl: trade.realizedPnlUsd, timestamp: Date.parse(trade.timestamp) });

@@ -193,6 +193,7 @@ def run_backtest(
     stop_loss_pct: float = 0.02,
     take_profit_pct: float = 0.04,
     out_of_sample_fraction: float = 0.30,
+    out_of_sample_signals: Sequence[str] | None = None,
     _include_out_of_sample: bool = True,
 ) -> dict[str, Any]:
     """Run an auditable long-only backtest using next-open signal execution.
@@ -208,6 +209,15 @@ def run_backtest(
     actions = [str(value).upper().strip() for value in signals]
     if any(value not in {"LONG", "FLAT", "HOLD"} for value in actions):
         raise BacktestError("Signals must be LONG, FLAT, or HOLD; Spot shorts are unsupported")
+    oos_actions = None
+    if out_of_sample_signals is not None:
+        oos_actions = [str(value).upper().strip() for value in out_of_sample_signals]
+        if len(oos_actions) != len(bars) - max(
+            2, min(len(bars) - 1, int(len(bars) * (1.0 - float(out_of_sample_fraction))))
+        ):
+            raise BacktestError("out_of_sample_signals must contain one signal per holdout bar")
+        if any(value not in {"LONG", "FLAT", "HOLD"} for value in oos_actions):
+            raise BacktestError("Out-of-sample signals must be LONG, FLAT, or HOLD")
     cash0 = _number(initial_cash, "initial_cash")
     fee = _number(fee_rate, "fee_rate", allow_zero=True)
     slip_bps = _number(slippage_bps, "slippage_bps", allow_zero=True)
@@ -316,7 +326,7 @@ def run_backtest(
     # positions or capital from the in-sample segment.
     oos = run_backtest(
         bars[split:],
-        actions[split:],
+        oos_actions if oos_actions is not None else actions[split:],
         initial_cash=cash0,
         fee_rate=fee,
         slippage_bps=slip_bps,
@@ -369,6 +379,7 @@ def run_backtest(
             "OHLCV bars cannot reveal intrabar price ordering; stop-first is used when both stop and target are touched.",
             "Fees and slippage are configurable estimates, not exchange-specific fills.",
             "No spread, market impact, latency, partial fills, liquidity constraints, or taxes are modeled.",
+            "Out-of-sample signals must be generated with indicator warm-up from prior bars but with strategy position state reset at the holdout boundary.",
             "Out-of-sample evaluation is a chronological holdout, not parameter optimization or proof of future profitability.",
         ],
         "not_live_trading": True,

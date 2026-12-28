@@ -1,0 +1,107 @@
+# Three-framework integration and PAPER operation
+
+This feature branch adds an isolated adapter boundary for the upstream projects:
+
+- TradingAgents — research and specialist-agent analysis.
+- Vibe-Trading — research, strategy backtesting and its own paper-account research workflows.
+- AutoHedge — director/quant/risk multi-agent analysis.
+
+The upstream projects are separate runtimes, not Node modules that can safely be imported into Arb Lab. TradingAgents is a Node CLI/research agent, Vibe-Trading is a Python/FastAPI application, and AutoHedge is a Python/Swarms application. Arb Lab therefore talks to a small, separately deployed adapter service for each framework. The adapters must expose the protocol below; Arb Lab does not pretend a framework is connected merely because its GitHub repository is known.
+
+## Server secrets
+
+Set these only in the Arb Lab server environment / deployment secrets. Never put secrets in frontend code or commit them.
+
+| Framework | Adapter base URL | Optional bearer secret |
+|---|---|---|
+| TradingAgents | `TRADINGAGENTS_ADAPTER_URL` | `TRADINGAGENTS_ADAPTER_API_KEY` |
+| Vibe-Trading | `VIBE_TRADING_ADAPTER_URL` | `VIBE_TRADING_ADAPTER_API_KEY` |
+| AutoHedge | `AUTOHEDGE_ADAPTER_URL` | `AUTOHEDGE_ADAPTER_API_KEY` |
+
+URLs must use HTTPS. HTTP is accepted only for localhost/loopback development. Credentials, query strings and fragments are not accepted in adapter URLs.
+
+Optional paper state location: `FRAMEWORK_PAPER_STATE_PATH`. Default: `data/framework-paper-state.json`.
+
+## Adapter HTTP contract
+
+Each adapter is an independent process, with the original framework and its own model/data dependencies installed in that process.
+
+### GET /health
+
+Return JSON such as:
+
+```json
+{ "ok": true, "name": "vibe-trading-adapter", "version": "1.0.0" }
+```
+
+### POST /v1/research
+
+Arb Lab sends:
+
+```json
+{
+  "symbol": "BTCUSDT",
+  "timeframe": "1h",
+  "lookbackBars": 500,
+  "objective": "Find a conservative trend-following opportunity",
+  "mode": "PAPER_SIGNAL_ONLY",
+  "executionAllowed": false
+}
+```
+
+The adapter must call the actual framework in research-only mode and return one structured proposal:
+
+```json
+{
+  "signal": {
+    "signalId": "unique-id",
+    "source": "vibe-trading",
+    "symbol": "BTCUSDT",
+    "timeframe": "1h",
+    "direction": "LONG",
+    "confidence": 0.82,
+    "generatedAt": "2026-12-28T10:00:00.000Z",
+    "expiresAt": "2026-12-28T10:05:00.000Z",
+    "strategyId": "strategy-name",
+    "strategyVersion": "1.0.0",
+    "riskFraction": 0.005,
+    "stopLossPct": 2,
+    "rationale": "Brief evidence and cost-aware rationale"
+  }
+}
+```
+
+Arb Lab overwrites the returned `source` and `symbol` with the selected adapter and requested, exchange-verified pair. It then validates freshness, expiry, uniqueness and risk before the proposal can reach the isolated paper ledger.
+
+### POST /v1/backtest
+
+Arb Lab sends `symbol`, `timeframe`, `startTime`, `endTime`, `strategy`, `initialCapitalUsd`, and `executionMode: "BACKTEST_ONLY"`. The adapter returns its actual run ID, metrics, trade log, data provenance and warnings. Arb Lab stores the returned JSON response for the caller; it does not fabricate metrics.
+
+## Arb Lab endpoints
+
+- `GET /api/integrations/frameworks/status`
+- `GET /api/integrations/frameworks/adapters/health`
+- `GET /api/integrations/frameworks/symbols`
+- `POST /api/integrations/frameworks/research`
+- `POST /api/integrations/frameworks/backtest`
+- `POST /api/integrations/frameworks/signals`
+- `GET /api/integrations/frameworks/signals`
+- `GET /api/integrations/frameworks/paper`
+- `POST /api/integrations/frameworks/paper/tick`
+
+## Isolated Spot PAPER rules
+
+- Dedicated ledger and state file; existing arbitrage, AI paper, adaptive, scalp and forward-shadow ledgers are not reused or rewritten.
+- Starting paper cash is USD 10,000.
+- Binance Spot `exchangeInfo` must confirm a symbol is USDT-quoted, `TRADING`, and Spot-enabled before signal intake.
+- Binance Spot ticker price is used for paper fills and marking; if Binance price data is unavailable, the action fails closed.
+- Long-only Spot simulation. `SHORT` proposals are retained as signals but are not opened.
+- Maximum proposed signal risk is 1% of equity; position notional is capped at 20% of equity; maximum five simultaneous positions.
+- Simulated fee assumption is 0.10% per side. This is a configurable-model assumption, not a claim about the user's Binance fee tier.
+- Stop-loss is required for new long positions; the mark-to-market endpoint checks stop-losses.
+- A 10% drawdown from starting equity halts new entries.
+- No exchange order endpoint, wallet, signing key or live trading path is used.
+
+## Current limitation
+
+The adapter clients and Arb Lab API are implemented in this branch. The three upstream runtimes are **not yet deployed or authenticated**, and the adapter services must be built/configured to this contract before research/backtest calls can reach them. A framework status of `NOT_CONFIGURED` is expected until its adapter URL is set. This branch does not claim backtest results or a live connection without an actual adapter response.

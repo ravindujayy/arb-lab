@@ -29,7 +29,7 @@ class ParameterSensitivityTests(unittest.TestCase):
         self.assertEqual(result["holdout_first_candle_open_time_ms"], bars[split]["open_time"])
         self.assertEqual(result["holdout_last_candle_open_time_ms"], bars[-1]["open_time"])
         self.assertEqual(set(result["strategies"]), {
-            "ema_trend", "donchian_breakout", "rsi_mean_reversion", "macd_momentum"
+            "ema_trend", "donchian_breakout", "rsi_mean_reversion", "macd_momentum", "bollinger_breakout"
         })
         for strategy in result["strategies"].values():
             self.assertEqual(strategy["variant_count"], 3)

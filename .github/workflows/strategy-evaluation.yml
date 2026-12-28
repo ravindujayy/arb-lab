@@ -18,5 +18,5 @@ jobs:
         with:
           node-version: 22
       - run: npm install --legacy-peer-deps
-      - run: npx tsx --test tests/strategyEvaluation.test.ts
+      - run: npx tsx --test tests/strategyEvaluation.test.ts tests/strategyCandidateAdapters.test.ts
       - run: npm run lint

@@ -1,4 +1,4 @@
-"Predeclared parameter-perturbation diagnostics for strategy holdouts.
+"""Predeclared parameter-perturbation diagnostics for strategy holdouts.
 
 This module measures whether nearby, fixed parameter choices materially alter
 holdout outcomes. It is not an optimizer: every scenario is reported, no best

@@ -24,6 +24,9 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(result["summary"]["successful_markets"], 4)
         self.assertEqual(len(result["oos_ranking"]), 4)
         self.assertEqual(fetch.call_count, 4)
+        self.assertEqual(signals.call_count, 8)
+        self.assertEqual(signals.call_args_list[1].kwargs, {"start_index": 7})
+        self.assertEqual(backtest.call_args.kwargs["out_of_sample_signals"], ["HOLD"] * 3)
         self.assertTrue(result["not_live_trading"])
 
     @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_bars")

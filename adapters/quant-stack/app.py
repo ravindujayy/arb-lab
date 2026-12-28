@@ -143,6 +143,27 @@ def _compound_trade_return(previous_return: float, period_return: float) -> floa
     return (1.0 + previous_return) * (1.0 + period_return) - 1.0
 
 
+def _spread_half_life(residuals: np.ndarray) -> float:
+    """Estimate AR(1) mean-reversion half-life in bars from a trailing residual window."""
+    values = np.asarray(residuals, dtype=float)
+    if len(values) < 20 or not np.isfinite(values).all():
+        return float("nan")
+    centered = values - float(np.mean(values))
+    lagged = centered[:-1]
+    changes = np.diff(centered)
+    denominator = float(np.dot(lagged, lagged))
+    if denominator <= 1e-12:
+        return float("nan")
+    slope = float(np.dot(lagged, changes) / denominator)
+    phi = 1.0 + slope
+    # Standard positive AR(1) half-life is undefined for non-mean-reverting
+    # or oscillatory estimates; report those windows as unavailable.
+    if not np.isfinite(phi) or not 0.0 < phi < 1.0:
+        return float("nan")
+    half_life = -np.log(2.0) / np.log(phi)
+    return float(half_life) if np.isfinite(half_life) else float("nan")
+
+
 def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     if req.asset_a == req.asset_b:
         raise ValueError("Pair assets must be different")
@@ -176,6 +197,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     exposure_periods = 0
     beta_samples = []
     cointegration_pvalues = []
+    spread_half_lives = []
     cointegration_qualified_bars = 0
     cointegration_rejected_bars = 0
     # Bonferroni adjustment across the caller-declared candidate-pair universe.
@@ -201,8 +223,10 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             desired_position = 0
             z_score = 0.0
             hedge_weight = 0.5
+            spread_half_lives.append(float("nan"))
         else:
             residuals = hist_a - (alpha + beta * hist_b)
+            spread_half_lives.append(_spread_half_life(residuals))
             spread_std = float(np.std(residuals, ddof=1))
             current_spread = float(a[i] - (alpha + beta * b[i]))
             if not np.isfinite(spread_std) or spread_std <= 1e-10:
@@ -334,6 +358,10 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "cointegrationQualifiedBars": cointegration_qualified_bars,
             "cointegrationRejectedBars": cointegration_rejected_bars,
             "averageRollingCointegrationPValue": float(np.nanmean(cointegration_pvalues)) if np.isfinite(cointegration_pvalues).any() else None,
+            "validSpreadHalfLifeWindows": int(np.isfinite(spread_half_lives).sum()),
+            "invalidSpreadHalfLifeWindows": int((~np.isfinite(spread_half_lives)).sum()),
+            "medianSpreadHalfLifeBars": float(np.nanmedian(spread_half_lives)) if np.isfinite(spread_half_lives).any() else None,
+            "p90SpreadHalfLifeBars": float(np.nanpercentile(spread_half_lives, 90)) if np.isfinite(spread_half_lives).any() else None,
             "endingEquityFromOne": final_equity,
         },
         "equityCurve": [float(x) for x in equity_curve[-500:]],
@@ -343,6 +371,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "This is a simplified close-to-close model; it does not simulate order-book depth, partial fills, funding changes or exchange outages.",
             "New entries require a trailing-window Engle-Granger cointegration p-value below the Bonferroni-adjusted threshold 0.05 / pairUniverseSize; declare the full candidate-pair universe before selection. The test uses prior bars only.",
             "Bonferroni corrects across the declared pair universe, not repeated overlapping time-window tests. The Engle-Granger filter is not proof of future stability; use pre-registered pair universes and walk-forward validation.",
+            "Spread half-life is a trailing-window AR(1) diagnostic only; invalid or non-mean-reverting windows are reported as unavailable. It is not yet an entry gate and does not establish stable future mean reversion.",
             "Any position still open at the final evaluated close is forcibly liquidated and its estimated exit cost is included.",
             "No live orders are created and no profitability is guaranteed.",
         ],

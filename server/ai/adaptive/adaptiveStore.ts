@@ -35,6 +35,14 @@ import { runAdaptiveValidation, runMultiAssetResearch } from './validator.ts';
 
 const STATE_FILE = path.resolve(process.cwd(), 'data', 'adaptive-ai-state.json');
 
+export function hasExecutedAdaptiveIntent(
+  key: string,
+  executedKeys: readonly string[],
+  openPositions: readonly { idempotencyKey?: string }[],
+): boolean {
+  return executedKeys.includes(key) || openPositions.some((position) => position.idempotencyKey === key);
+}
+
 interface PersistedAdaptiveState {
   startingCapitalUsd: number;
   peakEquityUsd: number;
@@ -147,7 +155,7 @@ export class AdaptiveAiStore {
             ? parsed.evaluatedCandleKeys.slice(-500)
             : [],
           executedIdempotencyKeys: Array.isArray(parsed.executedIdempotencyKeys)
-            ? parsed.executedIdempotencyKeys.slice(-1000)
+            ? parsed.executedIdempotencyKeys.filter((key): key is string => typeof key === 'string' && key.length > 0)
             : [],
           adaptationEvents: Array.isArray(parsed.adaptationEvents) ? parsed.adaptationEvents : [],
           events: Array.isArray(parsed.events) ? parsed.events : [],
@@ -161,7 +169,7 @@ export class AdaptiveAiStore {
     return fresh;
   }
 
-  private saveState(target: PersistedAdaptiveState = this.state): void {
+  private saveState(target: PersistedAdaptiveState = this.state): boolean {
     try {
       const dir = path.dirname(this.stateFilePath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -169,8 +177,10 @@ export class AdaptiveAiStore {
       const tmp = `${this.stateFilePath}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(target, null, 2), 'utf8');
       fs.renameSync(tmp, this.stateFilePath);
+      return true;
     } catch (err) {
       console.error('Failed to persist adaptive AI state:', err);
+      return false;
     }
   }
 
@@ -514,8 +524,8 @@ export class AdaptiveAiStore {
     if (decision.finalSignal === 'FLAT' || !decision.selectedSpecialist) return null;
 
     const idempotencyKey = `${symbol}:${interval}:${barCloseTime}:${decision.finalSignal}`;
-    if (this.state.executedIdempotencyKeys.includes(idempotencyKey)) {
-      return null; // Duplicate order prevented deterministically
+    if (hasExecutedAdaptiveIntent(idempotencyKey, this.state.executedIdempotencyKeys, this.state.positions)) {
+      return null; // Duplicate paper intent prevented, including an already-open position.
     }
 
     const risk = this.state.activeConfig.risk;
@@ -600,12 +610,16 @@ export class AdaptiveAiStore {
 
     this.state.positions.unshift(pos);
     this.state.executedIdempotencyKeys.push(idempotencyKey);
-    if (this.state.executedIdempotencyKeys.length > 1000) {
-      this.state.executedIdempotencyKeys = this.state.executedIdempotencyKeys.slice(-1000);
+    // Never report a paper entry as successful unless its idempotency key and position
+    // have been persisted. Roll back the in-memory mutation on a persistence failure.
+    if (!this.saveState()) {
+      this.state.positions = this.state.positions.filter((position) => position.id !== pos.id);
+      this.state.executedIdempotencyKeys = this.state.executedIdempotencyKeys.filter((key) => key !== idempotencyKey);
+      return null;
     }
     this.logEvent(
       'ORDER_OPENED',
-      `Opened ${side} ${symbol} $${notionalUsd.toFixed(0)} via ${decision.selectedSpecialist} (${decision.regime.regime}, edge +${decision.costGate.expectedEdgeAfterCostsPct.toFixed(2)}%).`,
+      `Opened ${side} ${symbol} ${notionalUsd.toFixed(0)} via ${decision.selectedSpecialist} (${decision.regime.regime}, edge +${decision.costGate.expectedEdgeAfterCostsPct.toFixed(2)}%).`,
       symbol
     );
     this.saveState();

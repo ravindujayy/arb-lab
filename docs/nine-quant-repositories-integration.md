@@ -14,8 +14,8 @@ The existing Director-Agent must retain its handoff to the **Execution-Agent**, 
 |---|---|---|---|
 | `ccxt/ccxt` | Normalized exchange market data and later exchange metadata comparison | Isolated Python quant-stack service; public OHLCV only initially | Implemented in `adapters/quant-stack`; deployment still required |
 | `dcajasn/Riskfolio-Lib` | Historical portfolio risk allocation using CVaR | Same isolated Python service; returns in, suggested weights out | Implemented as research-only endpoint; not yet connected to an Arb Lab portfolio ledger |
-| `freqtrade/freqtrade` | Strategy research, historical data handling, backtesting, hyperparameter search and FreqAI experiments | Separate pinned Python runner; export reproducible metrics/trades as JSON | Planned; no runtime deployed |
-| `je-suis-tm/quant-trading` | Candidate pair-trading, statistical-arbitrage, momentum and mean-reversion research | Selectively port strategies into Arb Lab's existing backtest contract | Research catalogue only; each strategy requires code review and realistic cost model |
+| `freqtrade/freqtrade` | Strategy research, historical data handling, backtesting, hyperparameter search and FreqAI experiments | Separate pinned Python runner exports JSON; isolated report normalizer and candidate gate | Report normalizer and CI tests implemented; Freqtrade runner/runtime not deployed |
+| `je-suis-tm/quant-trading` | Candidate pair-trading, statistical-arbitrage, momentum and mean-reversion research | Selectively port strategies into Arb Lab's existing backtest contract | Pairs baseline implemented; further strategies require code review and realistic cost model |
 | `51bitquant/howtrader` | Event-driven strategy and backtest research | Separate Python runner; no second order manager | Planned; no runtime deployed |
 | `StockSharp/StockSharp` | Optional cross-asset market-data and strategy research where a required venue is unsupported elsewhere | Separate .NET service only if a measured data/connectivity gap justifies it | Deferred due to runtime and language overhead |
 | `EliteQuant/EliteQuant` | Quant research reading list and reference map | Curated knowledge, no runtime dependency | Reference only |
@@ -29,7 +29,7 @@ The Python service is at `adapters/quant-stack/`.
 - `GET /health`
 - `POST /v1/market/snapshot` — CCXT public OHLCV, completed candles only.
 - `POST /v1/portfolio/optimize` — Riskfolio-Lib historical CVaR minimum-risk weights.
-- `POST /v1/strategies/pairs-backtest` — rolling OLS/z-score pairs research with explicit fees, slippage and borrow assumptions.
+- `POST /v1/strategies/pairs-backtest` — rolling OLS/z-score pairs research with explicit fees, slippage and borrow.
 
 Arb Lab exposes the service through:
 
@@ -44,6 +44,12 @@ Set server-side secrets:
 - `QUANT_STACK_ADAPTER_API_KEY`
 
 Set `QUANT_STACK_API_KEY` in the adapter service to the same secret. Use private HTTPS in deployment. Do not place credentials in the frontend or commit them.
+
+## Freqtrade report validation
+
+The isolated report normalizer is in `adapters/freqtrade/`. It consumes a parsed Freqtrade JSON backtest report; it does not run Freqtrade itself. A separate pinned Freqtrade environment must produce and retain the original export, strategy source, sanitized config, data range, timeframe, exchange, fee assumptions and version identifiers.
+
+The normalizer reports trade count, win rate, net profit, max drawdown and profit factor. It only marks a candidate eligible for **human review** if the configured trade-count, drawdown and profit-factor thresholds pass and independently evidenced out-of-sample, walk-forward, adverse-cost stress and PAPER/shadow checks all pass. Missing metrics fail closed. Every result has `executionAllowed: false`. It is not connected to the Director or Execution-Agent yet.
 
 ## Strategy quality and drawdown controls
 
@@ -68,6 +74,7 @@ A higher gross win rate is not the objective. The objective is durable net expec
 - CCXT's unified API does not guarantee every exchange exposes identical symbols, candle histories, precision, market types or rate limits.
 - Riskfolio weights are historical optimization outputs, not forecasts or guaranteed allocations. Use only synchronized, sufficiently long returns.
 - Freqtrade and Howtrader must run isolated from Arb Lab's own order path. Do not let their live execution or exchange credential systems become a second executor.
+- Freqtrade's configured backtest fees do not guarantee realistic fills; independent spread, slippage, funding, liquidity and market-impact stress remain necessary.
 - Quant Trading scripts must be audited for look-ahead bias and frictionless assumptions before reuse.
 - StockSharp is a substantial .NET subsystem and should be justified by a real venue/data need.
 - The three knowledge repositories are not executable trading engines.

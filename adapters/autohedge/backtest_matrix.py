@@ -45,9 +45,12 @@ def run_matrix(
             try:
                 bars = fetch_binance_spot_bars(symbol, interval=interval, limit=limit)
                 signals = generate_ema_trend_signals(bars)
+                split = max(2, min(len(bars) - 1, int(len(bars) * 0.70)))
+                holdout_signals = generate_ema_trend_signals(bars, start_index=split)[split:]
                 report = run_backtest(
                     bars,
                     signals,
+                    out_of_sample_signals=holdout_signals,
                     initial_cash=initial_cash,
                     fee_rate=fee_rate,
                     slippage_bps=slippage_bps,
@@ -140,7 +143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         limit=args.limit,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps(report["summary"], indent=2))
     print(f"Full report: {args.output}")
     return 0 if report["summary"]["successful_markets"] else 1

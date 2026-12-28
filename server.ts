@@ -26,6 +26,7 @@ import {
 import {
   checkFrameworkAdapter,
   requestFrameworkBacktest,
+  requestFrameworkResearchReport,
   requestFrameworkSignal,
 } from './server/integrations/frameworkAdapters.ts';
 import {
@@ -168,6 +169,31 @@ async function startServer() {
       catch (err) { return { source, ok: false, error: err instanceof Error ? err.message : String(err) }; }
     }));
     res.json({ mode: 'PAPER_ONLY', adapters: checks });
+  });
+
+  app.post('/api/integrations/frameworks/analyze', async (req: Request, res: Response) => {
+    try {
+      const source = String(req.body?.source || '');
+      const symbol = String(req.body?.symbol || '').trim().toUpperCase();
+      const timeframe = String(req.body?.timeframe || '4h');
+      const lookbackBars = Number(req.body?.lookbackBars ?? 500);
+      const objective = typeof req.body?.objective === 'string' ? req.body.objective.slice(0, 1000) : undefined;
+      if (source !== 'tradingagents') {
+        res.status(400).json({ error: 'Research-only analysis is currently supported for TradingAgents.' }); return;
+      }
+      if (!/^[A-Z0-9]{2,15}USDT$/.test(symbol) || !['1m','3m','5m','15m','1h','4h','1d'].includes(timeframe) ||
+          !Number.isInteger(lookbackBars) || lookbackBars < 50 || lookbackBars > 2000) {
+        res.status(400).json({ error: 'Invalid symbol, timeframe or lookbackBars.' }); return;
+      }
+      const symbols = await getBinanceSpotUsdtSymbols();
+      if (!symbols.has(symbol)) {
+        res.status(422).json({ error: `${symbol} is not a currently trading Binance Spot USDT pair.` }); return;
+      }
+      const report = await requestFrameworkResearchReport('tradingagents', { symbol, timeframe, lookbackBars, objective });
+      res.json({ ok: true, mode: 'RESEARCH_ONLY', report, signalGenerated: false, paperExecution: false, orderSubmitted: false });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err instanceof Error ? err.message : String(err), failClosed: true, signalGenerated: false, paperExecution: false });
+    }
   });
 
   app.post('/api/integrations/frameworks/research', async (req: Request, res: Response) => {

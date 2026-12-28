@@ -25,6 +25,42 @@ $env:QUANT_STACK_API_KEY="replace-with-a-long-random-secret"
 uvicorn app:app --host 127.0.0.1 --port 8080
 ```
 
+## Docker Compose deployment (local/private)
+
+Docker Compose is the preferred repeatable local deployment. From this directory, create a strong random secret and place it in a local `.env` file (do not commit that file):
+
+```bash
+openssl rand -hex 32
+```
+
+Create `.env` with the generated value:
+
+```dotenv
+QUANT_STACK_API_KEY=<paste-generated-secret>
+```
+
+Then build and start the service:
+
+```bash
+docker compose up --build -d
+docker compose ps
+docker compose logs --tail=100 quant-stack
+```
+
+The Compose port is bound to `127.0.0.1:8080`, not all network interfaces. The container runs as an unprivileged user. Its health check calls the authenticated `/health` endpoint, so keep the same secret configured in the container environment.
+
+Verify readiness and authentication locally:
+
+```bash
+curl --fail-with-body \\
+  -H "Authorization: Bearer ${QUANT_STACK_API_KEY}" \\
+  http://127.0.0.1:8080/health
+```
+
+An unauthenticated request should return HTTP 401. If the service starts without a configured key, it intentionally returns HTTP 503 rather than allowing access. Stop it with `docker compose down`.
+
+For a remote Arb Lab deployment, do not publish port 8080 directly to the internet. Place the adapter behind a private network or an HTTPS reverse proxy with access restrictions, then set `QUANT_STACK_ADAPTER_URL` and `QUANT_STACK_ADAPTER_API_KEY` as server-side secrets in Arb Lab. The adapter key must match `QUANT_STACK_API_KEY`.
+
 ## Endpoints
 
 - `GET /health`

@@ -95,7 +95,7 @@ def test_portfolio_optimizer_rejects_oversized_return_history():
         },
     )
     assert response.status_code == 422
-    assert "5000" in response.json()["detail"]
+    assert "5000" in response.json()["detail"][0]["msg"]
 
 
 def test_pairs_backtest_is_research_only_and_accounts_for_costs():
@@ -208,4 +208,4 @@ def test_pairs_trade_returns_compound_sequentially():
     assert abs(compounded - 0.21) < 1e-12
     # The exit cost is applied to the compounded position return as another period.
     after_exit_cost = quant_app._compound_trade_return(compounded, -0.01)
-    assert abs(after_exit_cost - 0.2079) < 1e-12
+    assert abs(after_exit_cost - 0.1979) < 1e-12

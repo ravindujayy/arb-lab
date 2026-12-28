@@ -38,7 +38,7 @@ import {
 import type { MarketInterval, StrategyStatus } from './src/aiTypes.ts';
 import quantStackRoutes from './server/integrations/quantStackRoutes.ts';
 import { collectFrameworkPaperEvidence } from './server/integrations/paperValidationEvidence.ts';
-import { authenticateResearchRunner, parseResearchRunnerKeys, ResearchEvidenceStore } from './server/integrations/researchEvidenceStore.ts';
+import { authenticateResearchRunner, authorizeResearchEvidenceAccess, parseResearchRunnerKeys, ResearchEvidenceStore } from './server/integrations/researchEvidenceStore.ts';
 import { evaluateStoredResearchEvidence } from './server/integrations/storedEvidenceEvaluation.ts';
 
 import {
@@ -60,18 +60,20 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 
 function authorizeResearchEvidenceRequest(req: Request, res: Response): boolean {
-  try {
-    const runnerId = req.header('x-research-runner-id') || '';
-    const keys = parseResearchRunnerKeys(process.env.RESEARCH_RUNNER_KEYS_JSON);
-    if (!authenticateResearchRunner(req.header('authorization'), runnerId, keys)) {
-      res.status(401).json({ error: 'Research evidence access authentication failed.', failClosed: true, executionAllowed: false });
-      return false;
-    }
-    return true;
-  } catch {
-    res.status(401).json({ error: 'Research evidence access is not configured.', failClosed: true, executionAllowed: false });
-    return false;
-  }
+  const result = authorizeResearchEvidenceAccess(
+    req.header('authorization'),
+    req.header('x-research-runner-id') || '',
+    process.env.RESEARCH_RUNNER_KEYS_JSON,
+  );
+  if (result.authorized) return true;
+  res.status(401).json({
+    error: result.reason === 'not_configured'
+      ? 'Research evidence access is not configured.'
+      : 'Research evidence access authentication failed.',
+    failClosed: true,
+    executionAllowed: false,
+  });
+  return false;
 }
 
 // Official Arbitrum One WETH/USDC 0.05% pool & token addresses for read-only diagnostics

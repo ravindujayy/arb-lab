@@ -8,7 +8,9 @@ import {
   type ResearchEvidenceProvenanceInput,
 } from './researchEvidenceProvenance.ts';
 
-const DEFAULT_STORE_DIR = path.resolve(process.cwd(), 'data/research-evidence');
+const DEFAULT_STORE_DIR = path.resolve(
+  process.env.RESEARCH_EVIDENCE_STORE_DIR || path.join(process.cwd(), 'data/research-evidence'),
+);
 
 function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');

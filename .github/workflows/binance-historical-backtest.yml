@@ -10,6 +10,7 @@ on:
       - "adapters/autohedge/cost_sensitivity.py"
       - "adapters/autohedge/historical_backtest.py"
       - "adapters/autohedge/ema_trend_strategy.py"
+      - "adapters/autohedge/research_strategies.py"
       - "adapters/autohedge/tests/test_historical_backtest.py"
       - "adapters/autohedge/tests/test_backtest_matrix.py"
       - "adapters/autohedge/tests/test_walk_forward.py"

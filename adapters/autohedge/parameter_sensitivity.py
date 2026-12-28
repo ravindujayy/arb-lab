@@ -15,6 +15,7 @@ from .historical_backtest import Bar, run_backtest
 from .research_strategies import (
     generate_donchian_breakout_signals,
     generate_rsi_mean_reversion_signals,
+    generate_macd_momentum_signals,
 )
 
 
@@ -34,12 +35,18 @@ SCENARIOS = {
         {"rsi_period": 14, "entry_rsi": 30.0, "exit_rsi": 55.0, "trend_period": 200},
         {"rsi_period": 14, "entry_rsi": 35.0, "exit_rsi": 60.0, "trend_period": 250},
     ),
+    "macd_momentum": (
+        {"fast_period": 10, "slow_period": 24, "signal_period": 8, "trend_period": 150},
+        {"fast_period": 12, "slow_period": 26, "signal_period": 9, "trend_period": 200},
+        {"fast_period": 16, "slow_period": 32, "signal_period": 9, "trend_period": 250},
+    ),
 }
 
 GENERATORS = {
     "ema_trend": generate_ema_trend_signals,
     "donchian_breakout": generate_donchian_breakout_signals,
     "rsi_mean_reversion": generate_rsi_mean_reversion_signals,
+    "macd_momentum": generate_macd_momentum_signals,
 }
 
 
@@ -106,7 +113,7 @@ def run_parameter_sensitivity(
 
     return {
         "status": "success",
-        "method": "three_predeclared_nearby_profiles_same_chronological_holdout",
+        "method": "four_strategy_three_predeclared_profiles_same_chronological_holdout",
         "holdout_first_candle_open_time_ms": open_time(rows[split_index]),
         "holdout_last_candle_open_time_ms": open_time(rows[-1]),
         "cost_model": {

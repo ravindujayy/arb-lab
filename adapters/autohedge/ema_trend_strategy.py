@@ -58,6 +58,7 @@ def generate_ema_trend_signals(
     entry_rsi_min: float = 50.0,
     entry_rsi_max: float = 70.0,
     exit_rsi: float = 78.0,
+    start_index: int = 0,
 ) -> list[str]:
     """Return one LONG/FLAT/HOLD close-of-bar signal per input candle.
 
@@ -73,6 +74,8 @@ def generate_ema_trend_signals(
         raise ValueError("RSI thresholds must be between 0 and 100")
 
     bars = normalize_bars(rows)
+    if not isinstance(start_index, int) or not 0 <= start_index < len(bars):
+        raise ValueError("start_index must identify a candle within the input series")
     closes = [bar.close for bar in bars]
     fast = _ema_series(closes, fast_period)
     medium = _ema_series(closes, medium_period)
@@ -82,6 +85,9 @@ def generate_ema_trend_signals(
     signals: list[str] = []
     in_position = False
     for i, close in enumerate(closes):
+        if i < start_index:
+            signals.append("HOLD")
+            continue
         values = (fast[i], medium[i], slow[i], rsi[i])
         if any(value is None for value in values):
             signals.append("HOLD")

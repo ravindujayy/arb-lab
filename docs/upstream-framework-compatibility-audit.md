@@ -63,8 +63,8 @@ Primary upstream files:
 
 ## Required adapter rollout order
 
-1. **Vibe-Trading**: implement a dedicated bridge against only its authenticated research-lab endpoints. Validate supported actions and payload schemas from the live `/api/research-lab/catalog`; persist upstream job ID, report digest, raw report and provenance. Do not call live routes.
-2. **TradingAgents**: implement a Node sidecar using the programmatic engine API. First return research answer, usage, completion status and citations. A separate, deterministic parser/schema gate is required before any proposed signal can enter Arb Lab's paper ledger.
+1. **Vibe-Trading**: adapter source is implemented against its authenticated research-lab APIs. Deploy to private staging, configure secrets and a read-only run directory, then validate real reports and hashes.
+2. **TradingAgents**: a pinned Node sidecar and Arb Lab research-only report route are implemented. Deploy to private staging, configure the model endpoint/key and test actual evidence/citations. Keep signal ingestion disabled because upstream has no structured Spot signal contract.
 3. **AutoHedge**: keep disabled until a reviewed research-only fork removes execution handoffs and has no wallet/signing secrets. Network egress should be allow-listed to market/news research sources only.
 
 ## Acceptance checks before enabling any adapter

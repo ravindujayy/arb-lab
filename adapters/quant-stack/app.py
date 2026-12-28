@@ -24,7 +24,7 @@ TIMEFRAME_MS = {
 
 async def authorize(authorization: str | None = Header(default=None)) -> None:
     if not API_KEY:
-        return
+        raise HTTPException(status_code=503, detail="Quant stack adapter is locked until QUANT_STACK_API_KEY is configured")
     if authorization != f"Bearer {API_KEY}":
         raise HTTPException(status_code=401, detail="Invalid quant-stack adapter credentials")
 

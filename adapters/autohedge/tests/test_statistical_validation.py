@@ -25,7 +25,7 @@ class StatisticalValidationTests(unittest.TestCase):
     def test_benjamini_hochberg_adjusts_entire_test_family(self):
         rows = [
             {"p_value_two_sided_approx": 0.001, "positive_expectancy_screen": True},
-            {"p_value_two_sided_approx": 0.02, "positive_expectancy_screen": True},
+            {"p_value_two_sided_approx": 0.04, "positive_expectancy_screen": True},
             {"p_value_two_sided_approx": 0.5, "positive_expectancy_screen": False},
         ]
         apply_benjamini_hochberg(rows)

@@ -16,7 +16,7 @@ The existing Director-Agent must retain its handoff to the **Execution-Agent**, 
 | `dcajasn/Riskfolio-Lib` | Historical portfolio risk allocation using CVaR | Same isolated Python service; returns in, suggested weights out | Implemented as research-only endpoint; not yet connected to an Arb Lab portfolio ledger |
 | `freqtrade/freqtrade` | Strategy research, historical data handling, backtesting, hyperparameter search and FreqAI experiments | Separate pinned Python runner exports JSON; isolated report normalizer and candidate gate | Report normalizer and CI tests implemented; Freqtrade runner/runtime not deployed |
 | `je-suis-tm/quant-trading` | Candidate pair-trading, statistical-arbitrage, momentum and mean-reversion research | Selectively port strategies into Arb Lab's existing backtest contract | Pairs baseline implemented; further strategies require code review and realistic cost model |
-| `51bitquant/howtrader` | Event-driven strategy and backtest research | Separate Python runner; no second order manager | Planned; no runtime deployed |
+| `51bitquant/howtrader` | Event-driven strategy and backtest research | Separate Python runner exports native CTA statistics; isolated normalizer and candidate gate | Statistics normalizer and CI tests implemented; Howtrader runtime not deployed |
 | `StockSharp/StockSharp` | Optional cross-asset market-data and strategy research where a required venue is unsupported elsewhere | Separate .NET service only if a measured data/connectivity gap justifies it | Deferred due to runtime and language overhead |
 | `EliteQuant/EliteQuant` | Quant research reading list and reference map | Curated knowledge, no runtime dependency | Reference only |
 | `cybergeekgyan/Quant-Developers-Resources` | Quant engineering, statistics, time-series and risk reference material | Curated knowledge, no runtime dependency | Reference only |
@@ -50,6 +50,10 @@ Set `QUANT_STACK_API_KEY` in the adapter service to the same secret. Use private
 The isolated report normalizer is in `adapters/freqtrade/`. It consumes a parsed Freqtrade JSON backtest report; it does not run Freqtrade itself. A separate pinned Freqtrade environment must produce and retain the original export, strategy source, sanitized config, data range, timeframe, exchange, fee assumptions and version identifiers.
 
 The normalizer reports trade count, win rate, net profit, max drawdown and profit factor. It only marks a candidate eligible for **human review** if the configured trade-count, drawdown and profit-factor thresholds pass and independently evidenced out-of-sample, walk-forward, adverse-cost stress and PAPER/shadow checks all pass. Missing metrics fail closed. Every result has `executionAllowed: false`. It is not connected to the Director or Execution-Agent yet.
+
+## Howtrader statistics validation
+
+The isolated adapter is in `adapters/howtrader/`. It consumes the dictionary returned by Howtrader's CTA `BacktestingEngine.calculate_statistics()` and normalizes trade count, test duration, total/annual return, max drawdown percentage, Sharpe, net PnL, commission, slippage and turnover. It does not install or run Howtrader, and does not connect its CTA live engine, TradingView webhook listener or exchange credentials. Howtrader's native statistics do not include profit factor, so the adapter does not invent one. Candidate eligibility for human review requires the configured trade-count, duration, drawdown and Sharpe thresholds plus independent out-of-sample, walk-forward, adverse-cost stress and PAPER validation. Every result has `executionAllowed: false`.
 
 ## Strategy quality and drawdown controls
 

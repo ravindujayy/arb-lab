@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from adapters.autohedge.ema_trend_strategy import generate_ema_trend_signals
 

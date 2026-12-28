@@ -209,11 +209,11 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             trade_count += 1
             active_trade_return = 0.0
         if desired_position != 0:
-            active_trade_return += net
+            active_trade_return = (1.0 + active_trade_return) * (1.0 + net) - 1.0
             exposure_periods += 1
         elif position != 0:
             # Include the exit transaction cost in the completed trade result.
-            active_trade_return += net
+            active_trade_return = (1.0 + active_trade_return) * (1.0 + net) - 1.0
             completed_trades.append(active_trade_return)
             if active_trade_return > 0:
                 wins += 1

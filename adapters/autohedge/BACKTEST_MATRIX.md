@@ -44,3 +44,41 @@ holdout, this is a sensitivity diagnostic, not independent validation; choosing
 parameters from these results would contaminate the holdout. A future parameter
 change requires a fresh untouched evaluation period. This stage does not alter
 the Director-to-Execution-Agent handoff or order-generation flow.
+
+
+## Version 8 — market-regime and trade diagnostics
+
+Version 8 adds trade-level diagnostics to every candidate's full-period and
+chronological holdout results. Each trade is attributed to the market regime
+known at the prior completed candle close, before its next-open entry. Regimes
+use a fixed 20-bar close-to-close return threshold (3%) for uptrend/downtrend
+versus range, and a 14-bar ATR/close threshold (1.5%) for high versus normal
+volatility. The thresholds are descriptive, fixed in advance and not optimized
+as trading filters.
+
+For every trade, the report adds entry regime, holding-bar count, candle-range
+maximum adverse excursion (MAE) and maximum favorable excursion (MFE). It
+aggregates net P&L, win rate, average winner/loser, profit factor, holding time,
+MAE/MFE and sample warnings by entry regime and exit reason. Full-period and
+holdout diagnostics are separate. Holdout trade simulation starts with
+independent capital and strategy state, and its regime labels still use
+pre-holdout candles for warm-up.
+
+Regime labels at the beginning of a series are marked
+`insufficient_history`. MAE/MFE are estimates from candle highs/lows, not
+tick-level paths. The engine cannot infer exact intrabar order, and these
+diagnostics do not model spread, market impact, partial fills, liquidity or
+latency. Small samples are flagged (fewer than 30 trades); no regime is
+promoted as a profitable filter based on these summaries.
+
+The research inspirations are deliberately scoped: Freqtrade-style
+lookahead/indicator validation and trade analysis; quant-trading-style
+hypothesis testing; and riskfolio-style portfolio analytics deferred until
+strategy-level evidence is credible. CCXT and HowTrader are reserved for
+future read-only data normalization and event-integrity work. No external
+execution engine or live exchange gateway is imported.
+
+This version does not modify AutoHedge's Director, its handoff to the
+**Execution-Agent**, the Execution-Agent prompt, or its order-generation
+process. It does not enable live trading, account access, wallet access or
+private-key handling.

@@ -231,3 +231,12 @@ Research implications for Arb Lab:
 The short two-week performance report's EMA/ADX trend filter, 15-minute pullback confirmation, RSI/volume/VWAP checks and ATR-based stops are recorded only as a candidate hypothesis for controlled testing. They are not adopted as a production strategy based on self-reported short-window results.
 
 These findings add research and audit requirements only. They do not change order generation, order execution, the Director-Agent → **Execution-Agent** handoff, or any existing execution wiring. The Execution-Agent remains responsible for generating trade orders. No Reddit result is treated as independently verified, and no strategy is promoted on community claims alone.
+
+
+### Execution reconciliation diagnostics
+
+A pure snapshot comparator is implemented in `server/integrations/executionReconciliation.ts`. It detects duplicate exchange order IDs and client order IDs, invalid order state, overfills, status/filled-quantity contradictions, stale open orders, terminal orders that retain partial fills, duplicate position rows, and exchange-versus-ledger quantity drift. Critical discrepancies are marked `requiresRiskReview: true`; terminal partial fills are retained as warnings because the filled quantity still represents real exposure.
+
+This is deliberately a diagnostic primitive, not a live venue connector. It does not submit, amend or cancel orders, and it does not autonomously pause or resume trading. It consumes caller-supplied exchange and ledger snapshots; it cannot establish that those snapshots are authentic, complete or synchronized. Production adoption requires authenticated exchange reads, durable client-order idempotency before submission, fill-level reconciliation, and escalation through the existing authoritative risk controls.
+
+The existing Director-Agent → Execution-Agent order-generation handoff is unchanged. This work does not introduce another order manager or connect research adapters to live execution.

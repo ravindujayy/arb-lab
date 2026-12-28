@@ -52,6 +52,7 @@ The Compose port is bound to `127.0.0.1:8080`, not all network interfaces. The c
 Verify readiness and authentication locally:
 
 ```bash
+set -a; . ./.env; set +a
 curl --fail-with-body \\
   -H "Authorization: Bearer ${QUANT_STACK_API_KEY}" \\
   http://127.0.0.1:8080/health

@@ -59,6 +59,21 @@ class HistoricalBacktestTests(unittest.TestCase):
         self.assertIn("buy_and_hold_return_percent", result["benchmarks"])
         self.assertIn("max_drawdown_percent", result["metrics"])
 
+    def test_out_of_sample_uses_independent_reset_signals(self):
+        bars = make_bars(100)
+        full_signals = ["HOLD"] * len(bars)
+        holdout_signals = ["HOLD"] * 30
+        holdout_signals[0] = "LONG"
+        holdout_signals[10] = "FLAT"
+        result = run_backtest(
+            bars,
+            full_signals,
+            out_of_sample_signals=holdout_signals,
+            take_profit_pct=0.20,
+        )
+        self.assertEqual(result["metrics"]["trade_count"], 0)
+        self.assertEqual(result["out_of_sample"]["trade_count"], 1)
+
     def test_out_of_sample_does_not_create_nested_holdouts(self):
         bars = make_bars(100)
         result = run_backtest(bars, ["HOLD"] * len(bars))

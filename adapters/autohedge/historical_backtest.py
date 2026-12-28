@@ -181,6 +181,107 @@ def fetch_binance_spot_bars(
     return normalize_bars(completed)
 
 
+
+def fetch_binance_spot_history(
+    symbol: str,
+    interval: str = "1h",
+    *,
+    start_time_ms: int = 1514764800000,
+    end_time_ms: int | None = None,
+    max_candles: int = 100_000,
+    timeout_seconds: float = 20.0,
+) -> list[Bar]:
+    """Fetch paginated completed Spot candles from a UTC start timestamp.
+
+    Binance returns at most 1,000 klines per request. This helper advances the
+    startTime cursor from the last returned candle, preserving chronological
+    order and stopping at the requested end or the exchange's available data.
+    """
+    import time
+    import httpx
+
+    symbol = symbol.upper().strip()
+    allowed_intervals = {
+        "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h",
+        "8h", "12h", "1d", "3d", "1w", "1M",
+    }
+    if not symbol.isalnum() or not symbol.endswith("USDT"):
+        raise BacktestError("Only alphanumeric USDT symbols are supported")
+    if interval not in allowed_intervals:
+        raise BacktestError("Unsupported Binance kline interval")
+    if not isinstance(start_time_ms, int) or start_time_ms < 0:
+        raise BacktestError("start_time_ms must be a non-negative integer")
+    if end_time_ms is not None and (not isinstance(end_time_ms, int) or end_time_ms <= start_time_ms):
+        raise BacktestError("end_time_ms must be greater than start_time_ms")
+    if not 3 <= int(max_candles) <= 100_000:
+        raise BacktestError("max_candles must be between 3 and 100000")
+
+    base_url = "https://api.binance.com"
+    completed: list[dict[str, Any]] = []
+    cursor = start_time_ms
+    end = int(end_time_ms) if end_time_ms is not None else int(time.time() * 1000)
+    try:
+        with httpx.Client(timeout=timeout_seconds) as client:
+            info = client.get(
+                f"{base_url}/api/v3/exchangeInfo",
+                params={"symbol": symbol},
+            )
+            info.raise_for_status()
+            metadata = info.json().get("symbols", [])
+            if not metadata:
+                raise BacktestError(f"{symbol} is not listed on Binance Spot")
+            market = metadata[0]
+            if (
+                market.get("status") != "TRADING"
+                or market.get("quoteAsset") != "USDT"
+                or not market.get("isSpotTradingAllowed", False)
+            ):
+                raise BacktestError(f"{symbol} is not an active Binance Spot USDT pair")
+
+            while cursor < end and len(completed) < max_candles:
+                response = client.get(
+                    f"{base_url}/api/v3/klines",
+                    params={
+                        "symbol": symbol,
+                        "interval": interval,
+                        "startTime": cursor,
+                        "endTime": end,
+                        "limit": min(1000, max_candles - len(completed)),
+                    },
+                )
+                response.raise_for_status()
+                rows = response.json()
+                if not rows:
+                    break
+                now_ms = int(time.time() * 1000)
+                for row in rows:
+                    if len(row) < 7:
+                        raise BacktestError("Malformed Binance kline row")
+                    open_time = int(row[0])
+                    if open_time >= end or int(row[6]) >= now_ms:
+                        continue
+                    completed.append({
+                        "open_time": open_time,
+                        "open": row[1],
+                        "high": row[2],
+                        "low": row[3],
+                        "close": row[4],
+                        "volume": row[5],
+                    })
+                next_cursor = int(rows[-1][0]) + 1
+                if next_cursor <= cursor or len(rows) < 1000:
+                    break
+                cursor = next_cursor
+                time.sleep(0.05)
+    except httpx.HTTPError as exc:
+        raise BacktestError(f"Binance historical data request failed: {exc}") from exc
+
+    if len(completed) < 210:
+        raise BacktestError(
+            f"Only {len(completed)} completed candles available from requested start; at least 210 required"
+        )
+    return normalize_bars(completed)
+
 def run_backtest(
     rows: Sequence[dict[str, Any] | Bar],
     signals: Sequence[str],

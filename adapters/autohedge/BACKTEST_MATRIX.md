@@ -85,3 +85,32 @@ This version does not modify AutoHedge's Director, its handoff to the
 **Execution-Agent**, the Execution-Agent prompt, or its order-generation
 process. It does not enable live trading, account access, wallet access or
 private-key handling.
+
+
+## Version 9 — MACD momentum research candidate
+
+Version 9 adds a fourth fixed-rule candidate inspired by the momentum research
+examples catalogued in quant-trading: MACD (12, 26, 9) crossover with a
+200-bar simple-moving-average trend filter. A LONG proposal requires a
+bullish MACD/signal-line cross while the completed close is above the trend
+average. An open research position exits on a bearish cross or a completed
+close below the trend average. Signals are generated at completed candle close
+and simulated at the next candle open, matching the other candidates.
+
+The candidate is included in the same 70/30 chronological holdout, period-
+matched buy-and-hold comparison, five-fold expanding-history walk-forward,
+baseline/moderate/stress cost scenarios, entry-regime trade diagnostics and
+descriptive parameter sensitivity. Three nearby MACD profiles are predeclared
+for sensitivity reporting only. All profiles reuse the same holdout and cannot
+be used to select a winner.
+
+The MACD candidate is a hypothesis, not a performance improvement claim. It
+adds another research comparison, not another execution path. The full
+candidate set must be judged by net results after costs, trade sample size,
+drawdown, fold consistency, regime coverage and comparison with buy-and-hold.
+No strategy is promoted based on in-sample fit or a reused holdout.
+
+This version does not modify AutoHedge's Director, its handoff to the
+**Execution-Agent**, the Execution-Agent prompt, or its order-generation
+process. It does not enable live trading, account access, wallet access or
+private-key handling.

@@ -11,6 +11,12 @@ These repositories are references for Arb Lab research and engineering. Treat th
 - **Portfolio construction:** CVaR and drawdown-aware constraints, correlation clustering, concentration caps, turnover penalties and robust estimates.
 - **Event-driven research:** explicit event timestamps, deterministic replay, idempotent event handling and reproducible strategy state.
 
+## Matched random-entry baseline
+
+The research-only utility `server/integrations/matchedRandomEntryBenchmark.ts` compares candidate mean net trade return against repeated equal-count samples from a supplied random-entry outcome pool. It uses a fixed unsigned seed for reproducibility, samples without replacement within each trial, reports the random basket mean and its 95th percentile, candidate-minus-baseline difference, and a descriptive empirical one-sided p-value.
+
+The upstream random-entry pool must be computed on the same universe and untouched test windows with the same exits, sizing, and cost assumptions as the candidate. The utility does not create signals, run market data, train a strategy, or create orders. Its p-value is not corrected for multiple testing or temporal dependence; a positive result is not proof of edge. The report is research-only and does not confer human-review eligibility or execution permission.
+
 ## Source repositories
 
 - Freqtrade: https://github.com/freqtrade/freqtrade

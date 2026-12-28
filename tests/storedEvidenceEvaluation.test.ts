@@ -79,6 +79,7 @@ test('recomputes supplied fragility artifact and exposes diagnostics', () => {
   };
   const record = createResearchEvidenceEnvelope(input, '2026-04-02T00:00:00Z');
   const result = evaluateStoredResearchEvidence(record, expected);
+  assert.equal(result.fragilityAuditError, null);
   assert.equal(result.fragilityAudit?.tradeCount,120);
   assert.equal(result.fragilityAudit?.regimeCount,3);
   assert.equal(result.evaluation.eligibleForHumanReview,false);

@@ -1,0 +1,67 @@
+import type { ResearchEvidenceEnvelope } from './researchEvidenceProvenance.ts';
+import { verifyResearchEvidenceEnvelope } from './researchEvidenceProvenance.ts';
+import {
+  evaluateStrategyCandidate,
+  type StrategyCandidateEvidence,
+  type StrategyEvaluationPolicy,
+} from './strategyEvaluation.ts';
+
+export interface StoredEvidenceEvaluationRequest {
+  candidateId: string;
+  strategyVersion: string;
+  strategySourceSha256: string;
+}
+
+export function evaluateStoredResearchEvidence(
+  envelope: ResearchEvidenceEnvelope,
+  expected: StoredEvidenceEvaluationRequest,
+  policy: StrategyEvaluationPolicy = {},
+) {
+  if (!verifyResearchEvidenceEnvelope(envelope)) {
+    throw new Error('Stored evidence integrity verification failed.');
+  }
+  if (envelope.candidateId !== expected.candidateId ||
+      envelope.strategyVersion !== expected.strategyVersion ||
+      envelope.strategySourceSha256 !== expected.strategySourceSha256) {
+    throw new Error('Stored evidence does not match the requested candidate, version, and source hash.');
+  }
+
+  const candidateEvidence = envelope.report.candidateEvidence;
+  if (!candidateEvidence || typeof candidateEvidence !== 'object' || Array.isArray(candidateEvidence)) {
+    throw new Error('Stored report is missing its runner-produced candidateEvidence object.');
+  }
+  const evidence = candidateEvidence as StrategyCandidateEvidence;
+  if (evidence.candidateId !== envelope.candidateId ||
+      evidence.strategyVersion !== envelope.strategyVersion) {
+    throw new Error('Candidate evidence identity does not match the authenticated provenance envelope.');
+  }
+
+  const evaluation = evaluateStrategyCandidate(evidence, policy);
+  return {
+    mode: 'STORED_RESEARCH_EVIDENCE_EVALUATION_ONLY' as const,
+    executionAllowed: false as const,
+    recordSha256: envelope.recordSha256,
+    candidateId: envelope.candidateId,
+    strategyVersion: envelope.strategyVersion,
+    strategySourceSha256: envelope.strategySourceSha256,
+    runnerId: envelope.runner.id,
+    attestationLevel: 'AUTHENTICATED_SHARED_SECRET_RUNNER_ASSERTION' as const,
+    independentlyVerified: false as const,
+    evaluation: {
+      ...evaluation,
+      // A runner's claims are not independent validation. Keep the candidate
+      // ineligible until independent validation artifacts are authenticated.
+      eligibleForHumanReview: false,
+      score: null,
+      rejectionReasons: [
+        ...evaluation.rejectionReasons,
+        'Runner assertions are not independent validation artifacts; independent evidence verification is still required.',
+      ],
+    },
+    limitations: [
+      'The shared-secret runner identity proves possession of a configured secret, not execution of the claimed source or dataset.',
+      'Validation booleans inside candidateEvidence are runner assertions and are not independently verified by this endpoint.',
+      'This result cannot authorize strategy promotion, order generation, or live execution.',
+    ],
+  };
+}

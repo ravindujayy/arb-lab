@@ -24,3 +24,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m py_compile adapters/vibe-trading/adapter.py
+      - run: node --check adapters/tradingagents/server.mjs

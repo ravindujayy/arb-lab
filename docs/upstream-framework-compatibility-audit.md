@@ -104,3 +104,15 @@ The overlay is committed as a separately loadable integration component; it
 has not been exercised against a live AutoHedge runtime. No profitability
 improvement is claimed. Preserve the existing Execution-Agent handoff and
 execution order in all subsequent work.
+
+
+### Deterministic market data
+
+A public Binance Spot data module is now committed at
+`adapters/autohedge/binance_market_data.py`. It validates active Spot USDT
+symbols, excludes the current unclosed candle, and computes deterministic
+EMA, RSI, ATR, realized-volatility, volume-ratio and rolling-level metrics.
+The resulting timestamped JSON can be appended to the task sent through the
+existing AutoHedge Director. This does not modify the Execution-Agent or its
+handoff. It is not a backtest or profitability proof; spread, fees, slippage,
+portfolio exposure and out-of-sample validation remain separate requirements.

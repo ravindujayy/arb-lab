@@ -1,0 +1,31 @@
+name: Stored Evidence Evaluation CI
+
+on:
+  push:
+    branches: [integration/nine-quant-repositories-paper]
+    paths:
+      - 'server/integrations/storedEvidenceEvaluation.ts'
+      - 'server/integrations/researchEvidenceProvenance.ts'
+      - 'server/integrations/strategyEvaluation.ts'
+      - 'tests/storedEvidenceEvaluation.test.ts'
+      - '.github/workflows/stored-evidence-evaluation.yml'
+  pull_request:
+    branches: [main, integration/three-frameworks-paper]
+    paths:
+      - 'server/integrations/storedEvidenceEvaluation.ts'
+      - 'server/integrations/researchEvidenceProvenance.ts'
+      - 'server/integrations/strategyEvaluation.ts'
+      - 'tests/storedEvidenceEvaluation.test.ts'
+      - '.github/workflows/stored-evidence-evaluation.yml'
+
+jobs:
+  stored-evidence-evaluation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --legacy-peer-deps
+      - run: npx tsx --test tests/storedEvidenceEvaluation.test.ts
+      - run: npm run lint

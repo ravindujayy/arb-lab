@@ -208,11 +208,16 @@ async function startServer() {
       const endTime = String(req.body?.endTime || '');
       const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim().slice(0, 4000) : '';
       const initialCapitalUsd = Number(req.body?.initialCapitalUsd ?? 10_000);
+      const nativeAction = typeof req.body?.nativeAction === 'string' ? req.body.nativeAction : undefined;
+      const nativeRequest = req.body?.nativeRequest && typeof req.body.nativeRequest === 'object' &&
+        !Array.isArray(req.body.nativeRequest) ? req.body.nativeRequest as Record<string, unknown> : undefined;
+      const nativeActionAllowed = ['walk_forward', 'cost_sensitivity', 'factor_audit', 'replay'].includes(nativeAction || '');
       if (!['tradingagents', 'vibe-trading', 'autohedge'].includes(source) || !/^[A-Z0-9]{2,15}USDT$/.test(symbol) ||
           !['1m','3m','5m','15m','1h','4h','1d'].includes(timeframe) || !strategy ||
           !Number.isFinite(Date.parse(startTime)) || !Number.isFinite(Date.parse(endTime)) ||
-          Date.parse(endTime) <= Date.parse(startTime) || !Number.isFinite(initialCapitalUsd) || initialCapitalUsd < 100 || initialCapitalUsd > 1_000_000) {
-        res.status(400).json({ error: 'Invalid framework backtest request.' }); return;
+          Date.parse(endTime) <= Date.parse(startTime) || !Number.isFinite(initialCapitalUsd) || initialCapitalUsd < 100 || initialCapitalUsd > 1_000_000 ||
+          (nativeAction !== undefined && (source !== 'vibe-trading' || !nativeActionAllowed || !nativeRequest))) {
+        res.status(400).json({ error: 'Invalid framework backtest request. Native research actions are Vibe-Trading-only and require an allowed action plus nativeRequest.' }); return;
       }
       const symbols = await getBinanceSpotUsdtSymbols();
       if (!symbols.has(symbol)) {
@@ -220,6 +225,8 @@ async function startServer() {
       }
       const result = await requestFrameworkBacktest(source as 'tradingagents' | 'vibe-trading' | 'autohedge', {
         symbol, timeframe, startTime, endTime, strategy, initialCapitalUsd,
+        ...(nativeAction ? { nativeAction: nativeAction as 'walk_forward' | 'cost_sensitivity' | 'factor_audit' | 'replay' } : {}),
+        ...(nativeRequest ? { nativeRequest } : {}),
       });
       res.json({ ok: true, mode: 'BACKTEST_ONLY', source, symbol, result, liveOrdersAllowed: false });
     } catch (err) {

@@ -16,6 +16,7 @@ from .historical_backtest import BacktestError, fetch_binance_spot_history, run_
 from .walk_forward import run_walk_forward
 from .cost_sensitivity import run_cost_sensitivity
 from .parameter_sensitivity import run_parameter_sensitivity
+from .trade_diagnostics import run_trade_diagnostics
 from .research_strategies import (
     STRATEGIES,
     generate_donchian_breakout_signals,
@@ -106,6 +107,18 @@ def run_matrix(
                         slippage_bps=slippage_bps,
                         _include_out_of_sample=False,
                     )
+                    holdout_report = run_backtest(
+                        bars[split:],
+                        holdout_signals,
+                        initial_cash=initial_cash,
+                        fee_rate=fee_rate,
+                        slippage_bps=slippage_bps,
+                        _include_out_of_sample=False,
+                    )
+                    trade_diagnostics = {
+                        "full_period": run_trade_diagnostics(bars, candidate_report["trades"]),
+                        "holdout": run_trade_diagnostics(bars, holdout_report["trades"]),
+                    }
                     oos_benchmark = _buy_and_hold(
                         bars[split:], initial_cash, fee_rate, slippage_bps
                     )
@@ -133,6 +146,7 @@ def run_matrix(
                         },
                         "walk_forward": candidate_walk,
                         "cost_sensitivity": candidate_costs,
+                        "trade_diagnostics": trade_diagnostics,
                     }
                     strategy_reports[candidate] = candidate_report
 
@@ -194,7 +208,7 @@ def run_matrix(
         reverse=True,
     )
     return {
-        "report_version": 7,
+        "report_version": 8,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "data_source": "Binance public Spot klines; completed candles only",
         "strategy": "Fixed-rule EMA trend, Donchian breakout, and RSI mean-reversion research comparison",

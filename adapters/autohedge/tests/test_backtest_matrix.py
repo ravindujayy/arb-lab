@@ -16,8 +16,9 @@ class BacktestMatrixTests(unittest.TestCase):
     @patch("adapters.autohedge.backtest_matrix.generate_donchian_breakout_signals")
     @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
     @patch("adapters.autohedge.backtest_matrix.run_backtest")
+    @patch("adapters.autohedge.backtest_matrix.run_statistical_validation")
     @patch("adapters.autohedge.backtest_matrix.run_trade_diagnostics")
-    def test_runs_each_market_and_preserves_period_aligned_metrics(self, diagnostics, backtest, ema_signals, donchian_signals, rsi_signals, macd_signals, bollinger_signals, fetch, walk_forward, cost_sensitivity, parameter_sensitivity):
+    def test_runs_each_market_and_preserves_period_aligned_metrics(self, statistical, diagnostics, backtest, ema_signals, donchian_signals, rsi_signals, macd_signals, bollinger_signals, fetch, walk_forward, cost_sensitivity, parameter_sensitivity):
         bars = [
             SimpleNamespace(open_time=i * 60_000, open=100.0 + i, close=101.0 + i)
             for i in range(10)
@@ -32,6 +33,7 @@ class BacktestMatrixTests(unittest.TestCase):
         cost_sensitivity.return_value = {"scenarios": [{"name": "baseline"}, {"name": "moderate"}, {"name": "stress"}]}
         parameter_sensitivity.return_value = {"status": "success", "strategies": {}}
         diagnostics.return_value = {"overall": {"trade_count": 0}, "by_entry_regime": {}, "not_live_trading": True}
+        statistical.return_value = {"status": "insufficient_sample", "sample_size": 0, "p_value_two_sided_approx": None, "positive_expectancy_screen": False, "not_live_trading": True}
         backtest.return_value = {
             "metrics": {"net_return_percent": 1.0, "max_drawdown_percent": 2.0, "trade_count": 3},
             "out_of_sample": {"net_return_percent": 0.5, "max_drawdown_percent": 1.0, "trade_count": 1},
@@ -48,8 +50,10 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(cost_sensitivity.call_count, 20)
         self.assertEqual(parameter_sensitivity.call_count, 4)
         self.assertEqual(diagnostics.call_count, 40)
+        self.assertEqual(statistical.call_count, 20)
         self.assertEqual(result["results"][0]["parameter_sensitivity"]["status"], "success")
         self.assertIn("trade_diagnostics", result["results"][0]["strategy_comparison"]["ema_trend"])
+        self.assertIn("statistical_validation", result["results"][0]["strategy_comparison"]["ema_trend"])
         self.assertEqual(result["results"][0]["strategy_comparison"]["ema_trend"]["trade_diagnostics"]["holdout"]["overall"]["trade_count"], 0)
         self.assertEqual(len(result["results"][0]["walk_forward_cost_sensitivity"]["scenarios"]), 3)
         self.assertEqual(result["results"][0]["walk_forward"]["folds_completed"], 5)
@@ -74,7 +78,7 @@ class BacktestMatrixTests(unittest.TestCase):
             self.assertEqual(holdout["first_candle_open_time_ms"], bars[7].open_time)
             self.assertEqual(holdout["last_candle_open_time_ms"], bars[-1].open_time)
             self.assertIn("net_return_percent", holdout["metrics"])
-        self.assertEqual(set(result["oos_ranking_by_strategy"]), {"ema_trend", "donchian_breakout", "rsi_mean_reversion", "macd_momentum"})
+        self.assertEqual(set(result["oos_ranking_by_strategy"]), {"ema_trend", "donchian_breakout", "rsi_mean_reversion", "macd_momentum", "bollinger_breakout"})
         self.assertIn("net_return_percent", row["out_of_sample"]["buy_and_hold"])
         self.assertEqual(
             result["oos_ranking"][0]["oos_buy_and_hold_return_percent"],

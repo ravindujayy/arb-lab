@@ -19,7 +19,7 @@ class BacktestMatrixTests(unittest.TestCase):
     @patch("adapters.autohedge.backtest_matrix.analyze_portfolio_curves")
     @patch("adapters.autohedge.backtest_matrix.run_statistical_validation")
     @patch("adapters.autohedge.backtest_matrix.run_trade_diagnostics")
-    def test_runs_each_market_and_preserves_period_aligned_metrics(self, portfolio, statistical, diagnostics, backtest, ema_signals, donchian_signals, rsi_signals, macd_signals, bollinger_signals, fetch, walk_forward, cost_sensitivity, parameter_sensitivity):
+    def test_runs_each_market_and_preserves_period_aligned_metrics(self, diagnostics, statistical, portfolio, backtest, ema_signals, donchian_signals, rsi_signals, macd_signals, bollinger_signals, fetch, walk_forward, cost_sensitivity, parameter_sensitivity):
         bars = [
             SimpleNamespace(open_time=i * 60_000, open=100.0 + i, close=101.0 + i)
             for i in range(10)

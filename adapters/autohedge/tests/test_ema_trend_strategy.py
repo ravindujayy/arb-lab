@@ -42,9 +42,10 @@ class EmaTrendStrategyTests(unittest.TestCase):
     def test_holdout_start_resets_position_state_but_keeps_indicator_warmup(self):
         bars = make_bars([120.0] * 205)
         count = len(bars)
-        fast = [110.0] * count
-        medium = [105.0] * count
-        slow = [100.0] * count
+        # Simulate EMA-200 warm-up: indicators become available at index 200.
+        fast = [None] * 200 + [110.0] * (count - 200)
+        medium = [None] * 200 + [105.0] * (count - 200)
+        slow = [None] * 200 + [100.0] * (count - 200)
         rsi = [60.0] * count
         with patch("adapters.autohedge.ema_trend_strategy._ema_series",
                    side_effect=[fast, medium, slow]), \

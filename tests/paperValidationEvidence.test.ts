@@ -62,6 +62,19 @@ test('flags a ledger at the 2,000-record retention limit', () => {
   assert.ok(report.sources[0].rejectionReasons.some((reason) => reason.includes('retention cap')));
 });
 
+test('does not pair BUY and SELL records with mismatched quantities', () => {
+  const report = collectFrameworkPaperEvidence(snapshot({
+    trades: [
+      trade('buy-1', 'BUY', -1, 0),
+      { ...trade('sell-partial', 'SELL', 20, 1), quantity: 0.005 },
+      trade('sell-full', 'SELL', 40, 2),
+    ],
+  }));
+  assert.equal(report.totalClosedTrades, 1);
+  assert.equal(report.sources[0].unmatchedSells, 1);
+  assert.equal(report.sources[0].unmatchedBuys, 0);
+});
+
 test('rejects malformed ledger snapshots', () => {
   assert.throws(() => collectFrameworkPaperEvidence(snapshot({ startingCashUsd: 0 })), /Invalid framework paper ledger/);
 });

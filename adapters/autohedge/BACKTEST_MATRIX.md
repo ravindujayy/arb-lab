@@ -137,3 +137,16 @@ The report then applies Benjamini-Hochberg false-discovery-rate adjustment acros
 Version 12 adds Riskfolio-Lib-inspired descriptive portfolio analytics across symbols sharing the same candle interval. For each strategy and interval, the runner aligns independent holdout equity curves on common candle timestamps and reports an equal-weight portfolio alongside a capped inverse-volatility weighting illustration. It also reports the asset correlation matrix, annualized volatility estimate, maximum drawdown and empirical 95% CVaR. The inverse-volatility cap defaults to 40% per asset.
 
 These weights are calculated retrospectively from the same holdout sample being described. They are not out-of-sample weights, an optimiser recommendation, or evidence that allocation improves returns. The module deliberately avoids adding a solver or searching allocations for the best historical result. Missing common timestamps or insufficient assets produce an explicit insufficient-data status. Strategies with weak or statistically unsupported results remain research-only; portfolio weighting cannot create alpha. No order routing, wallet access, live allocation or AutoHedge execution changes are included.
+
+
+## Phase 17 — read-only cross-exchange data intelligence
+
+Run a point-in-time public quote comparison from the repository root:
+
+```bash
+python -m adapters.autohedge.cross_exchange_data --symbol BTCUSDT --output data/btc-cross-exchange.json
+```
+
+The module queries public Binance Spot, Coinbase Exchange and Kraken ticker endpoints for explicitly mapped USDT pairs. It normalizes bid/ask/last prices, calculates quoted spread and deviation from the cross-venue median, records failed venues, and flags wide spreads or outlier quotes. A result with fewer than two responding venues is explicitly marked insufficient. Unsupported product mappings are rejected rather than guessed. The module does not import CCXT or expose private exchange methods; it follows CCXT's unified-market-data concept using narrow public-only HTTP requests.
+
+Source timestamps are retained only where the venue provides one. The local observation time is not treated as proof of upstream feed freshness. This is a market-data quality diagnostic, not executable arbitrage: depth, fees, latency, market impact, transfer costs and venue-specific trading restrictions are not modeled. It must not be used to create or route orders. AutoHedge Director-to-Execution-Agent handoff and all execution code remain untouched.

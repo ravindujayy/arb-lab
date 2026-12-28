@@ -184,7 +184,8 @@ def run_matrix(
             "in_sample_fraction": 0.70,
             "out_of_sample_fraction": 0.30,
             "walk_forward_folds": 5,
-            "walk_forward_initial_history_fraction": 0.50,\n            "research_strategies": STRATEGIES,
+            "walk_forward_initial_history_fraction": 0.50,
+            "research_strategies": STRATEGIES,
             "cost_sensitivity_scenarios": [
                 {"name": "baseline", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 5.0},
                 {"name": "moderate", "fee_rate_per_side": 0.001, "slippage_bps_per_side": 10.0},

@@ -47,7 +47,7 @@ router.get('/status', async (_req: Request, res: Response) => {
   try {
     const configured = Boolean(adapterBase());
     if (!configured) {
-      res.json({ configured: false, ok: false, mode: 'RESEARCH_ONLY', capabilities: ['ccxt_public_market_data','riskfolio_cvar_allocation'] });
+      res.json({ configured: false, ok: false, mode: 'RESEARCH_ONLY', capabilities: ['ccxt_public_market_data','riskfolio_cvar_allocation','pairs_trading_backtest'] });
       return;
     }
     const health = await forward('/health') as Record<string, unknown>;

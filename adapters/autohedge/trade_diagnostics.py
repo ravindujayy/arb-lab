@@ -7,7 +7,7 @@ path reconstruction. This module never generates orders or trading signals.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from statistics import mean, median
 from typing import Any, Sequence
 
@@ -48,7 +48,7 @@ def classify_market_regimes(
             abs(bar.high - previous_close),
             abs(bar.low - previous_close),
         ))
-        if i < max(trend_lookback, atr_period) :
+        if i < max(trend_lookback, atr_period):
             output.append({
                 "open_time": bar.open_time,
                 "regime": "insufficient_history",
@@ -141,6 +141,14 @@ def run_trade_diagnostics(
         )
         enriched.append(trade)
 
+    regime_counts = Counter(row["regime"] for row in regimes)
+    regime_distribution = {
+        key: {
+            "bars": count,
+            "percent": round(count / len(regimes) * 100.0, 4),
+        }
+        for key, count in sorted(regime_counts.items())
+    }
     by_regime: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_exit_reason: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for trade in enriched:
@@ -156,6 +164,7 @@ def run_trade_diagnostics(
             "high_volatility_atr_percent_threshold": HIGH_VOLATILITY_ATR_PERCENT,
         },
         "overall": _trade_summary(enriched),
+        "regime_bar_distribution": regime_distribution,
         "by_entry_regime": {
             key: _trade_summary(value) for key, value in sorted(by_regime.items())
         },

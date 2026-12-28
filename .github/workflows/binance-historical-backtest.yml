@@ -8,6 +8,7 @@ on:
       - "adapters/autohedge/backtest_matrix.py"
       - "adapters/autohedge/historical_backtest.py"
       - "adapters/autohedge/ema_trend_strategy.py"
+      - "adapters/autohedge/tests/test_historical_backtest.py"
       - "adapters/autohedge/BACKTEST_MATRIX.md"
       - ".github/workflows/binance-historical-backtest.yml"
   workflow_dispatch:

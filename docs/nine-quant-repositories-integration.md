@@ -45,6 +45,8 @@ Set `QUANT_STACK_API_KEY` in the adapter service to the same secret. Use private
 
 ## Strategy quality and drawdown controls
 
+The first Quant Trading-derived strategy baseline is a rolling OLS/z-score pairs backtest. It applies a close-time decision to the next bar, charges estimated turnover costs and borrow, and reports net return, estimated costs, max drawdown, annualized Sharpe/Sortino, win rate and exposure. It does not prove cointegration or model order-book fills; those remain mandatory validation layers.
+
 All candidate strategies must pass the same evaluation pipeline before being promoted:
 
 1. Verify symbol, venue, candle timestamps and data completeness.

@@ -9,15 +9,19 @@ class BacktestMatrixTests(unittest.TestCase):
     @patch("adapters.autohedge.backtest_matrix.run_cost_sensitivity")
     @patch("adapters.autohedge.backtest_matrix.run_walk_forward")
     @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_history")
+    @patch("adapters.autohedge.backtest_matrix.generate_rsi_mean_reversion_signals")
+    @patch("adapters.autohedge.backtest_matrix.generate_donchian_breakout_signals")
     @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
     @patch("adapters.autohedge.backtest_matrix.run_backtest")
-    def test_runs_each_market_and_preserves_period_aligned_metrics(self, backtest, signals, fetch, walk_forward, cost_sensitivity):
+    def test_runs_each_market_and_preserves_period_aligned_metrics(self, backtest, ema_signals, donchian_signals, rsi_signals, fetch, walk_forward, cost_sensitivity):
         bars = [
             SimpleNamespace(open_time=i * 60_000, open=100.0 + i, close=101.0 + i)
             for i in range(10)
         ]
         fetch.return_value = bars
-        signals.return_value = ["HOLD"] * 10
+        ema_signals.return_value = ["HOLD"] * 10
+        donchian_signals.return_value = ["HOLD"] * 10
+        rsi_signals.return_value = ["HOLD"] * 10
         walk_forward.return_value = {"status": "success", "folds_completed": 5}
         cost_sensitivity.return_value = {"scenarios": [{"name": "baseline"}, {"name": "moderate"}, {"name": "stress"}]}
         backtest.return_value = {
@@ -36,9 +40,11 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(len(result["results"][0]["walk_forward_cost_sensitivity"]["scenarios"]), 3)
         self.assertEqual(result["results"][0]["walk_forward"]["folds_completed"], 5)
         self.assertEqual(set(result["results"][0]["strategy_comparison"]), {"ema_trend", "donchian_breakout", "rsi_mean_reversion"})
-        self.assertEqual(signals.call_count, 8)
-        self.assertEqual(signals.call_args_list[1].kwargs, {"start_index": 7})
-        self.assertEqual(backtest.call_count, 8)
+        self.assertEqual(ema_signals.call_count, 8)
+        self.assertEqual(donchian_signals.call_count, 8)
+        self.assertEqual(rsi_signals.call_count, 8)
+        self.assertEqual(ema_signals.call_args_list[1].kwargs, {"start_index": 7})
+        self.assertEqual(backtest.call_count, 24)
         self.assertEqual(backtest.call_args_list[0].kwargs["out_of_sample_signals"], ["HOLD"] * 3)
         self.assertEqual(backtest.call_args_list[1].kwargs["_include_out_of_sample"], False)
         row = result["results"][0]
@@ -46,6 +52,12 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(row["in_sample"]["last_candle_open_time_ms"], bars[6].open_time)
         self.assertEqual(row["out_of_sample"]["first_candle_open_time_ms"], bars[7].open_time)
         self.assertEqual(row["out_of_sample"]["last_candle_open_time_ms"], bars[-1].open_time)
+        for candidate in ("ema_trend", "donchian_breakout", "rsi_mean_reversion"):
+            holdout = row["strategy_comparison"][candidate]["chronological_holdout"]
+            self.assertEqual(holdout["first_candle_open_time_ms"], bars[7].open_time)
+            self.assertEqual(holdout["last_candle_open_time_ms"], bars[-1].open_time)
+            self.assertIn("net_return_percent", holdout["metrics"])
+        self.assertEqual(set(result["oos_ranking_by_strategy"]), {"ema_trend", "donchian_breakout", "rsi_mean_reversion"})
         self.assertIn("net_return_percent", row["out_of_sample"]["buy_and_hold"])
         self.assertEqual(
             result["oos_ranking"][0]["oos_buy_and_hold_return_percent"],

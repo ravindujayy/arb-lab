@@ -57,7 +57,9 @@ volatility. The thresholds are descriptive, fixed in advance and not optimized
 as trading filters.
 
 For every trade, the report adds entry regime, holding-bar count, candle-range
-maximum adverse excursion (MAE) and maximum favorable excursion (MFE). It
+maximum adverse excursion (MAE) and maximum favorable excursion (MFE). MAE/MFE
+exclude the exit candle unless the trade exits at the final completed close;
+this avoids using unknown price movement after an open/intrabar exit. It
 aggregates net P&L, win rate, average winner/loser, profit factor, holding time,
 MAE/MFE and sample warnings by entry regime and exit reason. Full-period and
 holdout diagnostics are separate. Holdout trade simulation starts with

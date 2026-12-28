@@ -58,6 +58,10 @@ class TradeDiagnosticsTests(unittest.TestCase):
         self.assertLess(trade["mfe_percent"], 100.0)
         self.assertGreater(trade["mae_percent"], -100.0)
         self.assertEqual(report["overall"]["trade_count"], 1)
+        self.assertEqual(
+            sum(row["bars"] for row in report["regime_bar_distribution"].values()),
+            len(bars),
+        )
         self.assertEqual(report["overall"]["sample_warning"], "Small sample: fewer than 30 trades.")
         self.assertEqual(report["by_exit_reason"]["take_profit"]["trade_count"], 1)
         self.assertTrue(report["not_live_trading"])

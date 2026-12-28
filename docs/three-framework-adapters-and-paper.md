@@ -138,3 +138,19 @@ The adapter exposes `GET /health` and `POST /v1/analyze`. Arb Lab exposes the re
 The adapter's `POST /v1/research` intentionally returns HTTP 501 because the upstream engine is a research assistant, not a structured trading-signal API. `POST /v1/backtest` also returns HTTP 501: this upstream release does not provide a deterministic Binance Spot backtest interface through its programmatic engine. No prose-to-signal parsing, metrics fabrication, exchange orders, wallet access or signing is implemented.
 
 The model endpoint and crypto data provider must actually support the requested symbol/timeframe. The adapter returns the engine's answer, evidence provenance, usage and completion status; it does not guarantee data coverage or profitability. The sidecar is committed but not deployed or configured.
+
+
+## AutoHedge strategy-quality overlay
+
+The AutoHedge overlay is available in `adapters/autohedge/`. It improves the
+Director, Quant, Risk and Sentiment prompts while deliberately preserving the
+upstream `EXECUTION_PROMPT`, `execution_agent`, `ALL_AGENTS` and Director
+handoff capability. The Director can still hand work to the **Execution-Agent**
+to generate trade orders. Order-execution behavior and handoff order are not
+changed by this overlay.
+
+Apply the overlay before importing `autohedge.workers`; see
+`adapters/autohedge/README.md`. It is not yet deployed or end-to-end tested.
+The overlay is a decision-quality enhancement, not a proven profitability
+claim. Real OHLCV-based calculations, cost-aware walk-forward tests and
+paper-trading validation are required before assessing performance.

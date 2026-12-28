@@ -8,7 +8,11 @@ on:
       - 'server/integrations/independentResearchArtifacts.ts'
       - 'server/integrations/researchEvidenceProvenance.ts'
       - 'server/integrations/strategyEvaluation.ts'
+      - 'server/integrations/strategyFragilityAudit.ts'
+      - 'tests/strategyFragilityAudit.test.ts'
       - 'tests/storedEvidenceEvaluation.test.ts'
+      - 'server/integrations/strategyFragilityAudit.ts'
+      - 'tests/strategyFragilityAudit.test.ts'
       - '.github/workflows/stored-evidence-evaluation.yml'
   pull_request:
     branches: [main, integration/three-frameworks-paper]

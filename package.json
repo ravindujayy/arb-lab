@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test:framework-gate": "tsx --test tests/frameworkSignalGate.test.ts"
+    "test:framework-gate": "tsx --test tests/frameworkSignalGate.test.ts tests/quantStackProxyAuth.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

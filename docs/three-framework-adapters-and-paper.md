@@ -154,3 +154,20 @@ Apply the overlay before importing `autohedge.workers`; see
 The overlay is a decision-quality enhancement, not a proven profitability
 claim. Real OHLCV-based calculations, cost-aware walk-forward tests and
 paper-trading validation are required before assessing performance.
+
+
+### AutoHedge deterministic Binance Spot market-data layer
+
+`adapters/autohedge/binance_market_data.py` validates active Binance Spot
+USDT symbols through public `exchangeInfo`, fetches completed klines, and
+calculates EMA20/50/200, RSI14, ATR14, 30-bar realized volatility, previous
+20-bar volume ratio, rolling support/resistance and a transparent EMA regime
+label. It appends this evidence to the task passed to the existing AutoHedge
+entry point. Usage and limitations are documented in
+`adapters/autohedge/MARKET_DATA.md`.
+
+This is analysis-only market data. It does not change AutoHedge's Director
+handoffs or the original Execution-Agent prompt/order-generation behavior.
+The module is not a backtester, does not calculate net profitability, and
+does not claim predictive accuracy. Offline unit tests validate parsing,
+completed-candle filtering and indicator calculations.

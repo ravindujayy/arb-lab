@@ -35,6 +35,10 @@ export interface FrameworkBacktestRequest {
   endTime: string;
   strategy: string;
   initialCapitalUsd: number;
+  /** Native framework-specific research action, used by Vibe-Trading only. */
+  nativeAction?: 'walk_forward' | 'cost_sensitivity' | 'factor_audit' | 'replay';
+  /** Exact upstream request object; must satisfy the framework's own schema. */
+  nativeRequest?: Record<string, unknown>;
 }
 
 function configuredUrl(source: FrameworkSource): URL | null {
@@ -126,5 +130,7 @@ export async function requestFrameworkBacktest(source: FrameworkSource, request:
     ...request,
     executionMode: 'BACKTEST_ONLY',
     liveOrdersAllowed: false,
+    ...(request.nativeAction ? { nativeAction: request.nativeAction } : {}),
+    ...(request.nativeRequest ? { nativeRequest: request.nativeRequest } : {}),
   });
 }

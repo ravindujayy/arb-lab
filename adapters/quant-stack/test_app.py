@@ -114,7 +114,7 @@ def test_pairs_backtest_is_research_only_and_accounts_for_costs():
     assert payload["executionAllowed"] is False
     assert payload["mode"] == "BACKTEST_RESEARCH_ONLY"
     assert payload["metrics"]["estimatedCostsPct"] >= 0
-    assert payload["metrics"]["barsEvaluated"] if "barsEvaluated" in payload["metrics"] else payload["barsEvaluated"] > 0
+    assert payload["barsEvaluated"] > 0
     assert len(payload["equityCurve"]) <= 500
 
 

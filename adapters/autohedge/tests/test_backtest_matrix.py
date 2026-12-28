@@ -9,13 +9,16 @@ class BacktestMatrixTests(unittest.TestCase):
     @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_history")
     @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
     @patch("adapters.autohedge.backtest_matrix.run_backtest")
-    def test_runs_each_market_and_preserves_metrics(self, backtest, signals, fetch):
-        bars = [SimpleNamespace(open_time=i * 60_000) for i in range(10)]
+    def test_runs_each_market_and_preserves_period_aligned_metrics(self, backtest, signals, fetch):
+        bars = [
+            SimpleNamespace(open_time=i * 60_000, open=100.0 + i, close=101.0 + i)
+            for i in range(10)
+        ]
         fetch.return_value = bars
         signals.return_value = ["HOLD"] * 10
         backtest.return_value = {
             "metrics": {"net_return_percent": 1.0, "max_drawdown_percent": 2.0, "trade_count": 3},
-            "out_of_sample": {"net_return_percent": 0.5},
+            "out_of_sample": {"net_return_percent": 0.5, "max_drawdown_percent": 1.0, "trade_count": 1},
             "benchmarks": {"buy_and_hold_return_percent": 0.2},
             "cost_model": {"fee_rate_per_side": 0.001},
         }
@@ -26,7 +29,19 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(fetch.call_count, 4)
         self.assertEqual(signals.call_count, 8)
         self.assertEqual(signals.call_args_list[1].kwargs, {"start_index": 7})
-        self.assertEqual(backtest.call_args.kwargs["out_of_sample_signals"], ["HOLD"] * 3)
+        self.assertEqual(backtest.call_count, 8)
+        self.assertEqual(backtest.call_args_list[0].kwargs["out_of_sample_signals"], ["HOLD"] * 3)
+        self.assertEqual(backtest.call_args_list[1].kwargs["_include_out_of_sample"], False)
+        row = result["results"][0]
+        self.assertEqual(row["in_sample"]["first_candle_open_time_ms"], bars[0].open_time)
+        self.assertEqual(row["in_sample"]["last_candle_open_time_ms"], bars[6].open_time)
+        self.assertEqual(row["out_of_sample"]["first_candle_open_time_ms"], bars[7].open_time)
+        self.assertEqual(row["out_of_sample"]["last_candle_open_time_ms"], bars[-1].open_time)
+        self.assertIn("net_return_percent", row["out_of_sample"]["buy_and_hold"])
+        self.assertEqual(
+            result["oos_ranking"][0]["oos_buy_and_hold_return_percent"],
+            row["out_of_sample"]["buy_and_hold"]["net_return_percent"],
+        )
         self.assertTrue(result["not_live_trading"])
 
     @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_history")

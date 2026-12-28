@@ -38,6 +38,26 @@ class EmaTrendStrategyTests(unittest.TestCase):
         self.assertEqual(len(signals), len(bars))
         self.assertTrue(set(signals).issubset({"LONG", "FLAT", "HOLD"}))
 
+    def test_holdout_start_resets_position_state_but_keeps_indicator_warmup(self):
+        bars = make_bars([120.0] * 205)
+        count = len(bars)
+        fast = [110.0] * count
+        medium = [105.0] * count
+        slow = [100.0] * count
+        rsi = [60.0] * count
+        with patch("adapters.autohedge.ema_trend_strategy._ema_series",
+                   side_effect=[fast, medium, slow]), \
+             patch("adapters.autohedge.ema_trend_strategy._rsi_series", return_value=rsi):
+            full = generate_ema_trend_signals(bars)
+        with patch("adapters.autohedge.ema_trend_strategy._ema_series",
+                   side_effect=[fast, medium, slow]), \
+             patch("adapters.autohedge.ema_trend_strategy._rsi_series", return_value=rsi):
+            holdout = generate_ema_trend_signals(bars, start_index=201)
+        self.assertEqual(full[200], "LONG")
+        self.assertEqual(full[201], "HOLD")
+        self.assertEqual(holdout[200], "HOLD")
+        self.assertEqual(holdout[201], "LONG")
+
     def test_rejects_invalid_period_order(self):
         with self.assertRaises(ValueError):
             generate_ema_trend_signals(make_bars([100 + i for i in range(220)]),

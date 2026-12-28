@@ -1,0 +1,61 @@
+name: Binance Spot Historical Backtest
+
+on:
+  push:
+    branches:
+      - integration/three-frameworks-paper
+    paths:
+      - "adapters/autohedge/backtest_matrix.py"
+      - "adapters/autohedge/walk_forward.py"
+      - "adapters/autohedge/cost_sensitivity.py"
+      - "adapters/autohedge/parameter_sensitivity.py"
+      - "adapters/autohedge/trade_diagnostics.py"
+      - "adapters/autohedge/statistical_validation.py"
+      - "adapters/autohedge/portfolio_risk.py"
+      - "adapters/autohedge/historical_backtest.py"
+      - "adapters/autohedge/ema_trend_strategy.py"
+      - "adapters/autohedge/research_strategies.py"
+      - "adapters/autohedge/tests/test_historical_backtest.py"
+      - "adapters/autohedge/tests/test_backtest_matrix.py"
+      - "adapters/autohedge/tests/test_walk_forward.py"
+      - "adapters/autohedge/tests/test_cost_sensitivity.py"
+      - "adapters/autohedge/tests/test_parameter_sensitivity.py"
+      - "adapters/autohedge/tests/test_trade_diagnostics.py"
+      - "adapters/autohedge/tests/test_statistical_validation.py"
+      - "adapters/autohedge/tests/test_portfolio_risk.py"
+      - "adapters/autohedge/cross_exchange_data.py"
+      - "adapters/autohedge/tests/test_cross_exchange_data.py"
+      - "adapters/autohedge/BACKTEST_MATRIX.md"
+      - ".github/workflows/binance-historical-backtest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  historical-backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install public-data client
+        run: python -m pip install -r adapters/autohedge/requirements.txt
+      - name: Run full-history Binance Spot matrix
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python -m adapters.autohedge.backtest_matrix \
+            --start-date 2018-01-01 \
+            --limit 100000 \
+            --output data/binance-spot-full-history-matrix.json
+      - name: Upload backtest report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: binance-spot-full-history-matrix
+          path: data/binance-spot-full-history-matrix.json
+          if-no-files-found: warn
+          retention-days: 30

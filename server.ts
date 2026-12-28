@@ -18,6 +18,18 @@ import { buildScalpProfitabilityReport } from './server/ai/adaptive/scalpProfita
 import type { ScalpInterval } from './src/scalpTypes.ts';
 import { validateStrategyConfig } from './server/ai/strategyEngine.ts';
 import {
+  getAcceptedFrameworkSignals,
+  getFrameworkIntegrationStatus,
+  getBinanceSpotUsdtSymbols,
+  intakeFrameworkSignal,
+} from './server/integrations/frameworkIntake.ts';
+import {
+  checkFrameworkAdapter,
+  requestFrameworkBacktest,
+  requestFrameworkResearchReport,
+  requestFrameworkSignal,
+} from './server/integrations/frameworkAdapters.ts';
+import {
   askResearchAssistant,
   generateStrategyFromPrompt,
   isGeminiConfigured,
@@ -127,6 +139,158 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
+  });
+
+  // Research-framework signal intake is isolated from every existing paper ledger.
+  app.get('/api/integrations/frameworks/status', (_req: Request, res: Response) => {
+    res.json(getFrameworkIntegrationStatus());
+  });
+
+  app.get('/api/integrations/frameworks/symbols', async (_req: Request, res: Response) => {
+    try {
+      const symbols = await getBinanceSpotUsdtSymbols();
+      res.json({ source: 'binance_spot_exchange_info', quoteAsset: 'USDT', count: symbols.size, symbols: [...symbols].sort() });
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : String(err),
+        failClosed: true,
+      });
+    }
+  });
+
+  app.get('/api/integrations/frameworks/signals', (_req: Request, res: Response) => {
+    res.json({ mode: 'PAPER_ONLY', signals: getAcceptedFrameworkSignals() });
+  });
+
+  app.get('/api/integrations/frameworks/adapters/health', async (_req: Request, res: Response) => {
+    const sources = ['tradingagents', 'vibe-trading', 'autohedge'] as const;
+    const checks = await Promise.all(sources.map(async (source) => {
+      try { return { source, ...(await checkFrameworkAdapter(source)) }; }
+      catch (err) { return { source, ok: false, error: err instanceof Error ? err.message : String(err) }; }
+    }));
+    res.json({ mode: 'PAPER_ONLY', adapters: checks });
+  });
+
+  app.post('/api/integrations/frameworks/analyze', async (req: Request, res: Response) => {
+    try {
+      const source = String(req.body?.source || '');
+      const symbol = String(req.body?.symbol || '').trim().toUpperCase();
+      const timeframe = String(req.body?.timeframe || '4h');
+      const lookbackBars = Number(req.body?.lookbackBars ?? 500);
+      const objective = typeof req.body?.objective === 'string' ? req.body.objective.slice(0, 1000) : undefined;
+      if (source !== 'tradingagents') {
+        res.status(400).json({ error: 'Research-only analysis is currently supported for TradingAgents.' }); return;
+      }
+      if (!/^[A-Z0-9]{2,15}USDT$/.test(symbol) || !['1m','3m','5m','15m','1h','4h','1d'].includes(timeframe) ||
+          !Number.isInteger(lookbackBars) || lookbackBars < 50 || lookbackBars > 2000) {
+        res.status(400).json({ error: 'Invalid symbol, timeframe or lookbackBars.' }); return;
+      }
+      const symbols = await getBinanceSpotUsdtSymbols();
+      if (!symbols.has(symbol)) {
+        res.status(422).json({ error: `${symbol} is not a currently trading Binance Spot USDT pair.` }); return;
+      }
+      const report = await requestFrameworkResearchReport('tradingagents', { symbol, timeframe, lookbackBars, objective });
+      res.json({ ok: true, mode: 'RESEARCH_ONLY', report, signalGenerated: false, paperExecution: false, orderSubmitted: false });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err instanceof Error ? err.message : String(err), failClosed: true, signalGenerated: false, paperExecution: false });
+    }
+  });
+
+  app.post('/api/integrations/frameworks/research', async (req: Request, res: Response) => {
+    try {
+      const source = String(req.body?.source || '');
+      const symbol = String(req.body?.symbol || '').trim().toUpperCase();
+      const timeframe = String(req.body?.timeframe || '1h');
+      const lookbackBars = Number(req.body?.lookbackBars ?? 500);
+      const objective = typeof req.body?.objective === 'string' ? req.body.objective.slice(0, 1000) : undefined;
+      if (!['tradingagents', 'vibe-trading', 'autohedge'].includes(source)) {
+        res.status(400).json({ error: 'Unsupported framework source.' }); return;
+      }
+      if (!/^[A-Z0-9]{2,15}USDT$/.test(symbol) || !['1m','3m','5m','15m','1h','4h','1d'].includes(timeframe) || !Number.isInteger(lookbackBars) || lookbackBars < 50 || lookbackBars > 2000) {
+        res.status(400).json({ error: 'Invalid symbol, timeframe or lookbackBars.' }); return;
+      }
+      const symbols = await getBinanceSpotUsdtSymbols();
+      if (!symbols.has(symbol)) {
+        res.status(422).json({ error: `${symbol} is not a currently trading Binance Spot USDT pair.` }); return;
+      }
+      const proposed = await requestFrameworkSignal(source as 'tradingagents' | 'vibe-trading' | 'autohedge', { symbol, timeframe, lookbackBars, objective });
+      const normalized = { ...(proposed as unknown as Record<string, unknown>), source, symbol };
+      const result = await intakeFrameworkSignal(normalized);
+      if (!result.gate.accepted) {
+        res.status(422).json({ ok: false, mode: 'PAPER_ONLY', rejection: result.gate }); return;
+      }
+      res.status(202).json({ ok: true, mode: 'PAPER_ONLY', signal: result.gate.signal, paperExecution: result.paperExecution, orderSubmitted: false });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err instanceof Error ? err.message : String(err), failClosed: true });
+    }
+  });
+
+  app.post('/api/integrations/frameworks/backtest', async (req: Request, res: Response) => {
+    try {
+      const source = String(req.body?.source || '');
+      const symbol = String(req.body?.symbol || '').trim().toUpperCase();
+      const timeframe = String(req.body?.timeframe || '1h');
+      const startTime = String(req.body?.startTime || '');
+      const endTime = String(req.body?.endTime || '');
+      const strategy = typeof req.body?.strategy === 'string' ? req.body.strategy.trim().slice(0, 4000) : '';
+      const initialCapitalUsd = Number(req.body?.initialCapitalUsd ?? 10_000);
+      const nativeAction = typeof req.body?.nativeAction === 'string' ? req.body.nativeAction : undefined;
+      const nativeRequest = req.body?.nativeRequest && typeof req.body.nativeRequest === 'object' &&
+        !Array.isArray(req.body.nativeRequest) ? req.body.nativeRequest as Record<string, unknown> : undefined;
+      const nativeActionAllowed = ['walk_forward', 'cost_sensitivity', 'factor_audit', 'replay'].includes(nativeAction || '');
+      if (!['tradingagents', 'vibe-trading', 'autohedge'].includes(source) || !/^[A-Z0-9]{2,15}USDT$/.test(symbol) ||
+          !['1m','3m','5m','15m','1h','4h','1d'].includes(timeframe) || !strategy ||
+          !Number.isFinite(Date.parse(startTime)) || !Number.isFinite(Date.parse(endTime)) ||
+          Date.parse(endTime) <= Date.parse(startTime) || !Number.isFinite(initialCapitalUsd) || initialCapitalUsd < 100 || initialCapitalUsd > 1_000_000 ||
+          (nativeAction !== undefined && (source !== 'vibe-trading' || !nativeActionAllowed || !nativeRequest))) {
+        res.status(400).json({ error: 'Invalid framework backtest request. Native research actions are Vibe-Trading-only and require an allowed action plus nativeRequest.' }); return;
+      }
+      const symbols = await getBinanceSpotUsdtSymbols();
+      if (!symbols.has(symbol)) {
+        res.status(422).json({ error: `${symbol} is not a currently trading Binance Spot USDT pair.` }); return;
+      }
+      const result = await requestFrameworkBacktest(source as 'tradingagents' | 'vibe-trading' | 'autohedge', {
+        symbol, timeframe, startTime, endTime, strategy, initialCapitalUsd,
+        ...(nativeAction ? { nativeAction: nativeAction as 'walk_forward' | 'cost_sensitivity' | 'factor_audit' | 'replay' } : {}),
+        ...(nativeRequest ? { nativeRequest } : {}),
+      });
+      res.json({ ok: true, mode: 'BACKTEST_ONLY', source, symbol, result, liveOrdersAllowed: false });
+    } catch (err) {
+      res.status(503).json({ ok: false, error: err instanceof Error ? err.message : String(err), failClosed: true });
+    }
+  });
+
+  app.get('/api/integrations/frameworks/paper', (_req: Request, res: Response) => {
+    res.json(getFrameworkIntegrationStatus().paper);
+  });
+
+  app.post('/api/integrations/frameworks/paper/tick', async (_req: Request, res: Response) => {
+    try {
+      const { markFrameworkPaperToMarket } = await import('./server/integrations/frameworkIntake.ts');
+      res.json(await markFrameworkPaperToMarket());
+    } catch (err) {
+      res.status(503).json({ error: err instanceof Error ? err.message : String(err), failClosed: true });
+    }
+  });
+
+  app.post('/api/integrations/frameworks/signals', async (req: Request, res: Response) => {
+    try {
+      const result = await intakeFrameworkSignal(req.body);
+      if (!result.gate.accepted) {
+        res.status(422).json({ ok: false, mode: 'PAPER_ONLY', rejection: result.gate });
+        return;
+      }
+      res.status(202).json({
+        ok: true, mode: 'PAPER_ONLY', orderSubmitted: false,
+        signal: result.gate.signal, paperExecution: result.paperExecution,
+      });
+    } catch (err) {
+      res.status(503).json({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        failClosed: true,
+      });
+    }
   });
 
   // Reports only non-secret configuration diagnostics; never exposes the URL or API key.

@@ -73,7 +73,6 @@ export function auditStrategyFragility(trades: FragilityTrade[], policy: Fragili
   const grossProfit = trades.reduce((s,t)=>s+Math.max(0,t.grossPnlUsd),0);
   const largestWinner = trades.reduce((m,t)=>Math.max(m,t.grossPnlUsd),0);
   const topShare = grossProfit > 0 ? largestWinner / grossProfit : null;
-  const grossLoss = trades.reduce((s,t)=>s+Math.max(0,-t.grossPnlUsd),0);
   const topTenLosses = trades.map(t=>Math.max(0,-t.grossPnlUsd)).sort((a,b)=>b-a).slice(0,10).reduce((s,n)=>s+n,0);
   const topTenLoserShare = grossProfit > 0 ? topTenLosses / grossProfit : null;
   const positiveRegimeCount = regimes.filter(r=>r.netPnlUsd>0).length;

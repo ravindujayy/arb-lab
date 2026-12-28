@@ -5,6 +5,7 @@ on:
     branches: [integration/nine-quant-repositories-paper]
     paths:
       - 'server/integrations/storedEvidenceEvaluation.ts'
+      - 'server/integrations/independentResearchArtifacts.ts'
       - 'server/integrations/researchEvidenceProvenance.ts'
       - 'server/integrations/strategyEvaluation.ts'
       - 'tests/storedEvidenceEvaluation.test.ts'

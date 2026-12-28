@@ -125,3 +125,10 @@ The paper store has now been extended compatibly for new records: each new BUY p
 ### Paper ledger matching integrity
 
 The evidence collector now uses collision-safe tuple encoding for source/strategy identity and requires an exact BUY/SELL quantity match (with a small floating-point tolerance) before counting a completed round trip. A mismatched or partial SELL remains unmatched rather than being incorrectly paired with an entry. This matches the current paper store's full-position close behavior; if partial closes are introduced later, the ledger and collector must be upgraded to track remaining quantities explicitly before those records can count as completed trades.
+
+
+### Assumption-based execution-cost stress
+
+A standalone, pure research calculator is implemented in `server/integrations/executionCostStress.ts`. It applies explicit per-side slippage and market-impact assumptions, half-spread on entry and exit, and conditional adverse funding (perpetuals) or borrow (short margin) estimates. A configurable stress multiplier scales all estimated friction. The report recalculates net PnL, profit factor and chronological drawdown after those costs.
+
+Inputs are deliberately explicit and validated; missing, negative or non-finite assumptions/trade fields fail closed. Spot trades are not charged funding or borrow. Every result is labelled `ASSUMPTION_BASED_COST_STRESS_ONLY`, carries the exact assumptions used, states its limitations and has `executionAllowed: false`. These estimates are not exchange fills, measured spreads, verified funding rates or an order-book market-impact simulation. The calculator is not connected to the paper ledger, signal intake, Director-Agent or Execution-Agent. Tests run in the dedicated `Execution Cost Stress Research` workflow.

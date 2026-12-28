@@ -74,6 +74,202 @@ class PortfolioOptimizeRequest(BaseModel):
         return value
 
 
+class PairsBacktestRequest(BaseModel):
+    asset_a: str = Field(min_length=2, max_length=24)
+    asset_b: str = Field(min_length=2, max_length=24)
+    prices_a: list[float] = Field(min_length=120, max_length=5000)
+    prices_b: list[float] = Field(min_length=120, max_length=5000)
+    timeframe: Literal["5m", "15m", "30m", "1h", "2h", "4h", "1d"] = "1h"
+    lookback: int = Field(default=120, ge=30, le=500)
+    entry_z: float = Field(default=2.0, ge=0.5, le=5.0)
+    exit_z: float = Field(default=0.25, ge=0.0, le=1.5)
+    stop_z: float = Field(default=4.0, ge=2.0, le=8.0)
+    fee_bps: float = Field(default=5.0, ge=0.0, le=100.0)
+    slippage_bps: float = Field(default=3.0, ge=0.0, le=100.0)
+    borrow_bps_per_day: float = Field(default=2.0, ge=0.0, le=500.0)
+
+    @field_validator("asset_a", "asset_b")
+    @classmethod
+    def validate_asset(cls, value: str) -> str:
+        value = value.strip().upper()
+        if not value.replace("/", "").replace("-", "").isalnum():
+            raise ValueError("Asset identifiers may contain only letters, digits, slash or hyphen")
+        return value
+
+    @field_validator("prices_a", "prices_b")
+    @classmethod
+    def validate_prices(cls, value: list[float]) -> list[float]:
+        if not all(np.isfinite(price) and price > 0 for price in value):
+            raise ValueError("Price series must contain only finite positive values")
+        return value
+
+    @field_validator("exit_z")
+    @classmethod
+    def validate_exit_z(cls, value: float, info):
+        entry = info.data.get("entry_z", 2.0)
+        if value >= entry:
+            raise ValueError("exit_z must be lower than entry_z")
+        return value
+
+    @field_validator("stop_z")
+    @classmethod
+    def validate_stop_z(cls, value: float, info):
+        entry = info.data.get("entry_z", 2.0)
+        if value <= entry:
+            raise ValueError("stop_z must be higher than entry_z")
+        return value
+
+
+def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
+    if req.asset_a == req.asset_b:
+        raise ValueError("Pair assets must be different")
+    if len(req.prices_a) != len(req.prices_b):
+        raise ValueError("Pair price series must be aligned and have equal lengths")
+    if len(req.prices_a) < max(120, req.lookback + 20):
+        raise ValueError("More observations are required for warm-up and out-of-sample evaluation")
+
+    a = np.log(np.asarray(req.prices_a, dtype=float))
+    b = np.log(np.asarray(req.prices_b, dtype=float))
+    if not np.isfinite(a).all() or not np.isfinite(b).all():
+        raise ValueError("Log-price series contains invalid values")
+
+    interval_hours = TIMEFRAME_MS[req.timeframe] / 3_600_000
+    periods_per_year = 365.0 * 24.0 / interval_hours
+    fee_rate = (req.fee_bps + req.slippage_bps) / 10_000.0
+    borrow_daily = req.borrow_bps_per_day / 10_000.0
+    position = 0
+    equity = 1.0
+    peak = 1.0
+    max_drawdown = 0.0
+    equity_curve = []
+    period_returns = []
+    completed_trades = []
+    active_trade_return = 0.0
+    trade_count = 0
+    wins = 0
+    total_cost = 0.0
+    total_gross = 0.0
+    exposure_periods = 0
+    beta_samples = []
+
+    for i in range(req.lookback, len(a) - 1):
+        # Fit hedge ratio using bars strictly before the decision bar.
+        hist_a = a[i - req.lookback:i]
+        hist_b = b[i - req.lookback:i]
+        design = np.column_stack((np.ones(req.lookback), hist_b))
+        alpha, beta = np.linalg.lstsq(design, hist_a, rcond=None)[0]
+        if not np.isfinite(beta) or beta <= 0:
+            desired_position = 0
+            z_score = 0.0
+            hedge_weight = 0.5
+        else:
+            residuals = hist_a - (alpha + beta * hist_b)
+            spread_std = float(np.std(residuals, ddof=1))
+            current_spread = float(a[i] - (alpha + beta * b[i]))
+            if not np.isfinite(spread_std) or spread_std <= 1e-10:
+                desired_position = 0
+                z_score = 0.0
+            else:
+                z_score = (current_spread - float(np.mean(residuals))) / spread_std
+                desired_position = position
+                if position == 0:
+                    if z_score <= -req.entry_z:
+                        desired_position = 1
+                    elif z_score >= req.entry_z:
+                        desired_position = -1
+                elif abs(z_score) <= req.exit_z:
+                    desired_position = 0
+                elif (position == 1 and z_score <= -req.stop_z) or (position == -1 and z_score >= req.stop_z):
+                    desired_position = 0
+            hedge_weight = 1.0 / (1.0 + abs(float(beta)))
+            beta_samples.append(float(beta))
+
+        delta = desired_position - position
+        turnover_cost = abs(delta) * fee_rate
+        short_weight = 1.0 - hedge_weight
+        borrow_cost = (short_weight * borrow_daily * interval_hours / 24.0) if desired_position != 0 else 0.0
+        next_return_a = float(np.expm1(a[i + 1] - a[i]))
+        next_return_b = float(np.expm1(b[i + 1] - b[i]))
+        gross = desired_position * (
+            hedge_weight * next_return_a - short_weight * next_return_b
+        )
+        net = gross - turnover_cost - borrow_cost
+
+        if position == 0 and desired_position != 0:
+            trade_count += 1
+            active_trade_return = 0.0
+        if desired_position != 0:
+            active_trade_return += net
+            exposure_periods += 1
+        if position != 0 and desired_position == 0:
+            completed_trades.append(active_trade_return)
+            if active_trade_return > 0:
+                wins += 1
+
+        total_gross += gross
+        total_cost += turnover_cost + borrow_cost
+        period_returns.append(net)
+        equity *= max(0.0, 1.0 + net)
+        peak = max(peak, equity)
+        drawdown = (peak - equity) / peak if peak > 0 else 1.0
+        max_drawdown = max(max_drawdown, drawdown)
+        equity_curve.append(equity)
+        position = desired_position
+
+    returns_array = np.asarray(period_returns, dtype=float)
+    if len(returns_array) < 30:
+        raise ValueError("Insufficient out-of-sample bars after warm-up")
+    mean_return = float(np.mean(returns_array))
+    std_return = float(np.std(returns_array, ddof=1))
+    sharpe = (mean_return / std_return * np.sqrt(periods_per_year)) if std_return > 0 else 0.0
+    downside = returns_array[returns_array < 0]
+    downside_std = float(np.sqrt(np.mean(np.square(downside)))) if len(downside) else 0.0
+    sortino = (mean_return / downside_std * np.sqrt(periods_per_year)) if downside_std > 0 else 0.0
+    if position != 0:
+        completed_trades.append(active_trade_return)
+        if active_trade_return > 0:
+            wins += 1
+    final_equity = equity
+    total_net = final_equity - 1.0
+    return {
+        "ok": True,
+        "mode": "BACKTEST_RESEARCH_ONLY",
+        "executionAllowed": False,
+        "strategy": "rolling_ols_zscore_pairs",
+        "pair": [req.asset_a, req.asset_b],
+        "timeframe": req.timeframe,
+        "barsEvaluated": len(returns_array),
+        "parameters": {
+            "lookback": req.lookback, "entryZ": req.entry_z,
+            "exitZ": req.exit_z, "stopZ": req.stop_z,
+            "feeBpsPerLeg": req.fee_bps, "slippageBpsPerLeg": req.slippage_bps,
+            "borrowBpsPerDay": req.borrow_bps_per_day,
+        },
+        "metrics": {
+            "netReturnPct": total_net * 100.0,
+            "grossReturnContributionPct": total_gross * 100.0,
+            "estimatedCostsPct": total_cost * 100.0,
+            "maxDrawdownPct": max_drawdown * 100.0,
+            "sharpeAnnualized": float(sharpe),
+            "sortinoAnnualized": float(sortino),
+            "completedTrades": len(completed_trades),
+            "entries": trade_count,
+            "winRatePct": (wins / len(completed_trades) * 100.0) if completed_trades else 0.0,
+            "exposurePct": exposure_periods / len(returns_array) * 100.0,
+            "averageHedgeRatio": float(np.mean(beta_samples)) if beta_samples else None,
+            "endingEquityFromOne": final_equity,
+        },
+        "equityCurve": [float(x) for x in equity_curve[-500:]],
+        "warnings": [
+            "Rolling hedge ratios and z-scores use only observations available before each decision bar.",
+            "A position decided at a candle close is applied to the following candle.",
+            "This is a simplified close-to-close model; it does not simulate order-book depth, partial fills, funding changes or exchange outages.",
+            "Pairs relationships can break. Validate cointegration/stationarity and walk-forward stability before considering promotion.",
+            "No live orders are created and no profitability is guaranteed.",
+        ],
+    }
+
+
 def _fetch_snapshot(req: MarketSnapshotRequest) -> dict:
     exchange_type = getattr(ccxt, req.exchange, None)
     if exchange_type is None:
@@ -181,7 +377,7 @@ async def health(_: None = Depends(authorize)) -> dict:
         "ok": True,
         "name": "arb-lab-quant-stack",
         "version": "0.1.0",
-        "capabilities": ["ccxt_public_market_data", "riskfolio_cvar_allocation"],
+        "capabilities": ["ccxt_public_market_data", "riskfolio_cvar_allocation", "pairs_trading_backtest"],
         "executionAllowed": False,
     }
 
@@ -198,5 +394,13 @@ async def market_snapshot(req: MarketSnapshotRequest, _: None = Depends(authoriz
 async def portfolio_optimize(req: PortfolioOptimizeRequest, _: None = Depends(authorize)) -> dict:
     try:
         return await asyncio.to_thread(_optimize_portfolio, req)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/v1/strategies/pairs-backtest")
+async def pairs_backtest(req: PairsBacktestRequest, _: None = Depends(authorize)) -> dict:
+    try:
+        return await asyncio.to_thread(_run_pairs_backtest, req)
     except Exception as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

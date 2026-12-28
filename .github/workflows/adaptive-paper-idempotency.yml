@@ -6,6 +6,7 @@ on:
     paths:
       - 'server/ai/adaptive/adaptiveStore.ts'
       - 'tests/adaptivePaperIdempotency.test.ts'
+      - 'tests/adaptivePaperDataOutageBreaker.test.ts'
       - '.github/workflows/adaptive-paper-idempotency.yml'
   pull_request:
     paths:
@@ -22,5 +23,5 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
-      - run: bun test tests/adaptivePaperIdempotency.test.ts
+      - run: bun test tests/adaptivePaperIdempotency.test.ts tests/adaptivePaperDataOutageBreaker.test.ts
       - run: bun run lint

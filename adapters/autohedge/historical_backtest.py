@@ -40,7 +40,14 @@ def normalize_bars(rows: Sequence[dict[str, Any] | Bar]) -> list[Bar]:
     for row in rows:
         try:
             if isinstance(row, Bar):
-                bar = row
+                bar = Bar(
+                    open_time=int(row.open_time),
+                    open=_number(row.open, "open"),
+                    high=_number(row.high, "high"),
+                    low=_number(row.low, "low"),
+                    close=_number(row.close, "close"),
+                    volume=_number(row.volume, "volume", allow_zero=True),
+                )
             else:
                 bar = Bar(
                     open_time=int(row["open_time"]),
@@ -186,6 +193,7 @@ def run_backtest(
     stop_loss_pct: float = 0.02,
     take_profit_pct: float = 0.04,
     out_of_sample_fraction: float = 0.30,
+    _include_out_of_sample: bool = True,
 ) -> dict[str, Any]:
     """Run an auditable long-only backtest using next-open signal execution.
 
@@ -317,7 +325,8 @@ def run_backtest(
         stop_loss_pct=stop_pct,
         take_profit_pct=target_pct,
         out_of_sample_fraction=test_fraction,
-    ) if len(bars[split:]) >= 3 else None
+        _include_out_of_sample=False,
+    ) if _include_out_of_sample and len(bars[split:]) >= 3 else None
 
     # Cost-adjusted buy-and-hold and cash-only baselines over the full period.
     buy_price = bars[0].open * (1.0 + slip)

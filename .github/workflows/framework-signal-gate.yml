@@ -23,6 +23,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m py_compile adapters/vibe-trading/adapter.py
+      - run: python -m py_compile adapters/vibe-trading/adapter.py adapters/autohedge/strategy_overlay.py adapters/autohedge/tests/test_strategy_overlay.py
+      - run: python -m unittest discover -s adapters/autohedge/tests -v
       - run: node --check adapters/tradingagents/server.mjs
       - run: docker build --tag arb-lab-tradingagents-adapter:ci adapters/tradingagents

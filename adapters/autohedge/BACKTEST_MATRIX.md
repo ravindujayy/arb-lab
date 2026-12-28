@@ -123,3 +123,10 @@ Version 10 adds a fifth fixed-rule candidate inspired by Bollinger-band and vola
 Three predeclared nearby profiles (15/2.0/150, 20/2.0/200, and 25/2.2/250 for band period / standard-deviation multiplier / trend period) are included in descriptive parameter sensitivity. The candidate receives the same chronological holdout, period-matched buy-and-hold comparison, walk-forward folds, cost stresses and lagged regime trade diagnostics. This is a new research hypothesis, not a performance improvement claim. The reused holdout is not used to select a profile.
 
 No changes are made to AutoHedge Director, its handoff to the **Execution-Agent**, the Execution-Agent prompt, or its order-generation process. No live trading or account access is enabled.
+
+
+## Version 11 — statistical validation and multiple-testing control
+
+Version 11 attaches a trade-level expectancy diagnostic to every strategy's independent chronological holdout. It estimates mean net trade P&L, a 95% confidence interval and an approximate two-sided p-value using a Newey-West heteroskedasticity/autocorrelation-consistent variance estimate with Bartlett weights. The normal approximation is explicitly a screening aid; trade outcomes can be non-stationary and dependent, and the sample is not guaranteed to be representative. A positive expectancy screen is withheld below 30 holdout trades and requires the lower confidence bound to exceed zero.
+
+The report then applies Benjamini-Hochberg false-discovery-rate adjustment across the full family of evaluated strategy × market/timeframe tests. The adjusted q-value and post-adjustment screen are descriptive safeguards against selecting a lucky result from many comparisons. They do not prove future profitability, correct data snooping from prior development, remove regime shifts, or compensate for unmodeled spreads, market impact, latency, partial fills, liquidity and taxes. No candidate is promoted to execution by these statistics.

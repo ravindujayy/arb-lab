@@ -14,7 +14,7 @@ A smaller smoke run:
 python -m adapters.autohedge.backtest_matrix --symbols BTCUSDT,ETHUSDT --intervals 1h,4h --start-date 2024-01-01 --limit 500 --output data/smoke-matrix.json
 ```
 
-The `--limit` option is a per-market maximum total candle count, not the Binance page size. Use `--start-date YYYY-MM-DD` to choose another UTC starting point. The version 6 JSON report retains failed markets, full-period metrics, separate in-sample and out-of-sample metrics, period-matched buy-and-hold comparisons, fee/slippage assumptions and the exact requested configuration. A failed fetch is never converted into a zero return. Each pair/timeframe is a separate hypothetical portfolio starting with the configured initial cash.
+The `--limit` option is a per-market maximum total candle count, not the Binance page size. Use `--start-date YYYY-MM-DD` to choose another UTC starting point. The version 7 JSON report retains failed markets, full-period metrics, separate in-sample and out-of-sample metrics, period-matched buy-and-hold comparisons, fee/slippage assumptions and the exact requested configuration. A failed fetch is never converted into a zero return. Each pair/timeframe is a separate hypothetical portfolio starting with the configured initial cash.
 
 ## Evaluation methodology
 
@@ -27,3 +27,20 @@ Three fixed-rule research candidates are evaluated side-by-side. Each candidate 
 ## Safety and limitations
 
 This runner uses only public market data. The breakout and mean-reversion candidates are research hypotheses, not optimized or approved trading strategies. It does not access an account, wallet, private key, or order endpoint. Fees and slippage are estimates; spread, market impact, latency, partial fills, liquidity and taxes are not modeled. It does not change AutoHedge's Director-to-Execution-Agent handoff, the Execution-Agent, its prompt, or its order-generation flow.
+
+
+## Parameter sensitivity diagnostics
+
+Version 7 evaluates three predeclared nearby parameter profiles for each of the
+three strategy families on the same chronological holdout candles. EMA profiles
+vary the fast/medium/slow periods; Donchian profiles vary entry/exit lookbacks;
+RSI profiles vary entry/exit thresholds and the trend filter period. Every
+profile uses the same holdout dates, starting cash, fees and slippage.
+
+The report includes every profile's net return, maximum drawdown, trade count
+and profit factor, plus descriptive mean/median and positive-profile counts.
+No profile is selected or promoted. Because all variants reuse the same
+holdout, this is a sensitivity diagnostic, not independent validation; choosing
+parameters from these results would contaminate the holdout. A future parameter
+change requires a fresh untouched evaluation period. This stage does not alter
+the Director-to-Execution-Agent handoff or order-generation flow.

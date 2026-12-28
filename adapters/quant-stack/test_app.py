@@ -321,3 +321,48 @@ def test_pairs_backtest_applies_bonferroni_pair_universe_correction():
     assert universe_metrics["cointegrationPValueThreshold"] == 0.0025
     assert universe_metrics["pairUniverseSize"] == 20
     assert universe_metrics["cointegrationQualifiedBars"] <= single_metrics["cointegrationQualifiedBars"]
+
+
+
+def test_spread_half_life_identifies_stationary_ar1_and_rejects_random_walk():
+    import numpy as np
+
+    rng = np.random.default_rng(20261229)
+    stationary = np.zeros(500)
+    innovations = rng.normal(0, 0.02, len(stationary))
+    for i in range(1, len(stationary)):
+        stationary[i] = 0.55 * stationary[i - 1] + innovations[i]
+    estimated = quant_app._spread_half_life(stationary)
+    assert np.isfinite(estimated)
+    assert 0 < estimated < 10
+
+    random_walk = np.cumsum(rng.normal(0, 0.02, 500))
+    assert np.isnan(quant_app._spread_half_life(random_walk))
+
+
+def test_pairs_backtest_reports_rolling_spread_half_life_diagnostics():
+    import numpy as np
+
+    rng = np.random.default_rng(20261230)
+    common = np.cumsum(rng.normal(0, 0.005, 360))
+    spread = np.zeros(360)
+    innovations = rng.normal(0, 0.02, 360)
+    for i in range(1, len(spread)):
+        spread[i] = 0.45 * spread[i - 1] + innovations[i]
+    response = client.post(
+        "/v1/strategies/pairs-backtest",
+        json={
+            "asset_a": "ETH/USDT",
+            "asset_b": "BTC/USDT",
+            "prices_a": np.exp(common + spread).tolist(),
+            "prices_b": np.exp(common).tolist(),
+            "timeframe": "1h",
+            "lookback": 120,
+        },
+    )
+    assert response.status_code == 200
+    metrics = response.json()["metrics"]
+    assert metrics["validSpreadHalfLifeWindows"] > 0
+    assert metrics["validSpreadHalfLifeWindows"] + metrics["invalidSpreadHalfLifeWindows"] == response.json()["barsEvaluated"]
+    assert metrics["medianSpreadHalfLifeBars"] > 0
+    assert metrics["p90SpreadHalfLifeBars"] >= metrics["medianSpreadHalfLifeBars"]

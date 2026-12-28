@@ -165,3 +165,12 @@ Important limitation: hashing detects later modification but does not authentica
 - **This endpoint always forces `eligibleForHumanReview: false` and `executionAllowed: false`** until independent validation artifacts and runner/data execution attestation are implemented. It is an evidence-binding and diagnostics step, not strategy approval.
 - A configured shared secret authenticates possession only. It does not prove that the claimed strategy source, dataset, or validation process actually ran.
 - This endpoint is not connected to Director-Agent, Execution-Agent, order generation, strategy promotion, or live trading.
+
+
+### Independent recomputation of research artifacts
+
+- Stored evidence may include an `independentArtifacts` bundle containing the original walk-forward inputs/report, execution-cost stress inputs/report, and paper-ledger snapshot/report.
+- The server recomputes walk-forward results using the existing chronological validator, recomputes cost stress from trade-level inputs, and regenerates the paper report from the supplied ledger snapshot. Stored summaries must match exactly.
+- Paper attribution is checked against the exact candidate ID and strategy version, with at least one matched closed round trip and no unmatched entry/exit records.
+- This is independent recomputation by the server, not independent provenance: the inputs still originate from the authenticated runner submission. A runner could fabricate both inputs and matching outputs.
+- The evaluator still forces `eligibleForHumanReview: false` and `executionAllowed: false`. Train-only fitting, no-lookahead, completed-candle integrity, exchange fills and durable independent data capture remain unproven.

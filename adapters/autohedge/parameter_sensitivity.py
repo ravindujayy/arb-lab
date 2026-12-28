@@ -120,7 +120,7 @@ def run_parameter_sensitivity(
 
     return {
         "status": "success",
-        "method": "four_strategy_three_predeclared_profiles_same_chronological_holdout",
+        "method": "five_strategy_three_predeclared_profiles_same_chronological_holdout",
         "holdout_first_candle_open_time_ms": open_time(rows[split_index]),
         "holdout_last_candle_open_time_ms": open_time(rows[-1]),
         "cost_model": {

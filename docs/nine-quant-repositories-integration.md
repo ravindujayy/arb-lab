@@ -99,3 +99,12 @@ All return and drawdown fields use **fractions** (for example, `0.10` means 10%)
 Every candidate must also explicitly evidence costs included, chronological out-of-sample validation, walk-forward validation, adverse-cost stress, PAPER/shadow validation, no-lookahead verification and completed-candle-only data. Missing or invalid evidence fails closed. An eligible result means **eligible for human review only**; `executionAllowed` is always `false`. Its score is a transparent ranking aid, not a probability or profit forecast.
 
 This evaluator is not yet wired into the Director-Agent or Execution-Agent. Any later integration must preserve the Director → Execution-Agent handoff, retain Arb Lab's existing hard risk limits and circuit breakers, and keep final order generation exclusively with the Execution-Agent.
+
+
+### Research-engine candidate adapters
+
+`server/integrations/strategyCandidateAdapters.ts` maps the research-only output contracts from the rolling-OLS pairs backtest, Freqtrade report normalizer and Howtrader statistics normalizer into the shared evaluator's fraction-based evidence schema. Percentage-point returns and drawdowns are divided by 100 exactly once at this boundary.
+
+The adapters reject reports with an unexpected mode or any execution-capable flag. Missing metrics are errors, not zeroes or estimated values. Freqtrade's normalizer does not guarantee a Sharpe ratio or sample duration, so a separately computed Sharpe and explicit sample-day metadata are required. Howtrader duration is taken from its reported `totalDays`; its missing profit factor remains absent. Validation attestations are supplied separately and must be supported by retained test evidence; the adapter does not mark checks as passed by inference.
+
+These are pure data adapters only. They are not yet wired to the Director-Agent, signal gateway, paper ledger or Execution-Agent.

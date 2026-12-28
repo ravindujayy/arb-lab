@@ -6,6 +6,7 @@ import {
   adaptPairsBacktest,
   type ResearchValidationAttestation,
 } from '../server/integrations/strategyCandidateAdapters.ts';
+import type { WalkForwardReport } from '../server/integrations/walkForwardValidation.ts';
 
 const attestation: ResearchValidationAttestation = {
   costsIncluded: true, outOfSamplePassed: true, adverseCostStressPassed: true,
@@ -76,7 +77,7 @@ test('rejects failed, execution-capable, or undersized walk-forward reports', ()
     metrics: { completedTrades: 120, netReturnPct: 12, maxDrawdownPct: 6, sharpeAnnualized: 1.1 } };
   const bad = walkForward('pairs-1', '1', 90);
   assert.throws(() => adaptPairsBacktest(report, identity, attestation,
-    { ...bad, executionAllowed: true }), /same candidate\/version/);
+    ({ ...bad, executionAllowed: true } as unknown as WalkForwardReport)), /same candidate\/version/);
   assert.throws(() => adaptPairsBacktest(report, identity, attestation,
     { ...bad, eligibleForHumanReview: false }), /same candidate\/version/);
   assert.throws(() => adaptPairsBacktest(report, identity, attestation,

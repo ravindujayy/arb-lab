@@ -122,3 +122,19 @@ The adapter health check calls only `GET /api/research-lab/catalog`. Its backtes
 For Vibe-Trading, Arb Lab backtest requests must include `nativeAction` and `nativeRequest`. Allowed actions are `walk_forward`, `cost_sensitivity`, `factor_audit` and `replay`; the native request must satisfy the exact upstream Pydantic schema. The `execution` research-lab action is deliberately excluded. `/v1/research` returns an explicit unsupported response because the verified upstream API does not provide a generic structured Spot signal. Therefore Vibe-Trading research reports are not automatically converted into paper trades.
 
 This adapter code is committed but **not deployed or connected**. A staging deployment, real API credentials in deployment secrets, a read-only run-directory mount and an end-to-end report-integrity test are still required.
+
+
+## Native TradingAgents research adapter
+
+A pinned Node.js sidecar is included at `adapters/tradingagents/`. Its Docker build checks out upstream TradingAgents release 1.0.4 at commit `d25ed9596a620534371509bad36966af32d732e0`, builds the upstream TypeScript engine and starts the research adapter.
+
+- Configure `TRADINGAGENTS_MODEL_BASE_URL`, `TRADINGAGENTS_MODEL_ID`, and the optional `TRADINGAGENTS_MODEL_API_KEY` in the sidecar deployment.
+- Optionally configure `TRADINGAGENTS_TAURIC_API_KEY` for Tauric data capabilities.
+- Configure `TRADINGAGENTS_ADAPTER_API_KEY` on the sidecar and the matching `TRADINGAGENTS_ADAPTER_API_KEY` in the Arb Lab server environment.
+- Set Arb Lab's `TRADINGAGENTS_ADAPTER_URL` to the sidecar's private HTTPS URL.
+
+The adapter exposes `GET /health` and `POST /v1/analyze`. Arb Lab exposes the report through `POST /api/integrations/frameworks/analyze` with source `tradingagents`, a Binance Spot USDT symbol, timeframe and lookback bars. The response is research-only and never enters the framework paper ledger.
+
+The adapter's `POST /v1/research` intentionally returns HTTP 501 because the upstream engine is a research assistant, not a structured trading-signal API. `POST /v1/backtest` also returns HTTP 501: this upstream release does not provide a deterministic Binance Spot backtest interface through its programmatic engine. No prose-to-signal parsing, metrics fabrication, exchange orders, wallet access or signing is implemented.
+
+The model endpoint and crypto data provider must actually support the requested symbol/timeframe. The adapter returns the engine's answer, evidence provenance, usage and completion status; it does not guarantee data coverage or profitability. The sidecar is committed but not deployed or configured.

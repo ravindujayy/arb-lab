@@ -29,13 +29,16 @@ def candles_from_closes(closes):
 class BinanceMarketDataTests(unittest.TestCase):
     def test_completed_candle_filter(self):
         now = 5_000_000
+        # The parser intentionally requires 210 completed bars for the
+        # EMA200 context. Supply that valid minimum plus one forming bar.
         rows = [
-            [0, "100", "102", "99", "101", "10", 999],
-            [1_000, "101", "103", "100", "102", "11", now],
+            [i * 1_000, "100", "102", "99", "101", "10", i * 1_000 + 999]
+            for i in range(210)
         ]
+        rows.append([210_000, "101", "103", "100", "102", "11", now])
         parsed = market._parse_klines(rows, now)
-        self.assertEqual(len(parsed), 1)
-        self.assertEqual(parsed[0].close, 101.0)
+        self.assertEqual(len(parsed), 210)
+        self.assertEqual(parsed[-1].close, 101.0)
 
     def test_deterministic_indicators_and_regime(self):
         candles = candles_from_closes([100 + i * 0.5 for i in range(220)])

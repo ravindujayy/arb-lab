@@ -1,0 +1,2 @@
+# Runtime and test dependencies for the Binance Spot market-data layer.
+httpx>=0.27,<1

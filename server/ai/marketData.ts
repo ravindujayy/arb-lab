@@ -309,7 +309,15 @@ export async function fetchMarketKlines(
   for (const attempt of attempts) {
     try {
       const raw = await attempt.fn();
-      const { candles, validation } = validateCandles(raw, interval, nowMs);
+      const fetchedAtMs = Date.now();
+      const integrity = auditMarketDataIntegrity(raw, interval, fetchedAtMs, fetchedAtMs, {
+        requireFresh: true, requireClosed: true, requireContiguous: true,
+      });
+      if (!integrity.accepted) {
+        errors.push(`${attempt.source}: market-data integrity rejected: ${integrity.rejectionReasons.join(' ')}`);
+        continue;
+      }
+      const { candles, validation } = validateCandles(raw, interval, fetchedAtMs);
       if (candles.length < 20) {
         errors.push(`${attempt.source}: only ${candles.length} valid candles`);
         continue;

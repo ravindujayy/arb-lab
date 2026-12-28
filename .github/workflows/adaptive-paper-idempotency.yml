@@ -5,6 +5,8 @@ on:
     branches: [integration/nine-quant-repositories-paper]
     paths:
       - 'server/ai/adaptive/adaptiveStore.ts'
+      - 'server/ai/adaptive/defaults.ts'
+      - 'tests/adaptiveRiskConfigSanitizer.test.ts'
       - 'tests/adaptivePaperIdempotency.test.ts'
       - 'tests/adaptivePaperDataOutageBreaker.test.ts'
       - '.github/workflows/adaptive-paper-idempotency.yml'
@@ -23,5 +25,5 @@ jobs:
         with:
           bun-version: latest
       - run: bun install --frozen-lockfile
-      - run: bun test tests/adaptivePaperIdempotency.test.ts tests/adaptivePaperDataOutageBreaker.test.ts
+      - run: bun test tests/adaptivePaperIdempotency.test.ts tests/adaptivePaperDataOutageBreaker.test.ts tests/adaptiveRiskConfigSanitizer.test.ts
       - run: bun run lint

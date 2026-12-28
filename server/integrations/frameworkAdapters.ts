@@ -134,3 +134,24 @@ export async function requestFrameworkBacktest(source: FrameworkSource, request:
     ...(request.nativeRequest ? { nativeRequest: request.nativeRequest } : {}),
   }, source === 'vibe-trading' && request.nativeAction ? 240_000 : 30_000);
 }
+
+
+export interface FrameworkResearchReportRequest {
+  symbol: string;
+  timeframe: string;
+  lookbackBars: number;
+  objective?: string;
+}
+
+/** Research report only. This path never returns a FrameworkSignal or reaches the paper ledger. */
+export async function requestFrameworkResearchReport(source: FrameworkSource, request: FrameworkResearchReportRequest) {
+  if (source !== 'tradingagents') {
+    throw new Error('Research-report endpoint is currently implemented only for TradingAgents.');
+  }
+  return callAdapter<Record<string, unknown>>(source, '/v1/analyze', 'POST', {
+    ...request,
+    mode: 'RESEARCH_ONLY',
+    executionAllowed: false,
+    signalGenerationEnabled: false,
+  }, 180_000);
+}

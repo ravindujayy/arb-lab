@@ -1,6 +1,6 @@
 import unittest
 
-from adapters.autohedge.historical_backtest import BacktestError, run_backtest
+from adapters.autohedge.historical_backtest import BacktestError, Bar, normalize_bars, run_backtest
 
 
 def make_bars(count=80):
@@ -50,7 +50,7 @@ class HistoricalBacktestTests(unittest.TestCase):
         with self.assertRaises(BacktestError):
             run_backtest(bars[:2], signals[:2])
 
-    def test_reports_out_of_sample_and_benchmarks(self):
+    def test_reports_single_level_out_of_sample_and_benchmarks(self):
         bars = make_bars(100)
         signals = ["HOLD"] * len(bars)
         signals[3] = "LONG"
@@ -58,6 +58,29 @@ class HistoricalBacktestTests(unittest.TestCase):
         self.assertIsNotNone(result["out_of_sample"])
         self.assertIn("buy_and_hold_return_percent", result["benchmarks"])
         self.assertIn("max_drawdown_percent", result["metrics"])
+
+    def test_out_of_sample_does_not_create_nested_holdouts(self):
+        bars = make_bars(100)
+        result = run_backtest(bars, ["HOLD"] * len(bars))
+        self.assertIsNone(result["out_of_sample"]["out_of_sample"])
+
+    def test_bar_objects_receive_the_same_validation_as_dicts(self):
+        bars = make_bars(5)
+        normalized = normalize_bars([
+            Bar(
+                open_time=row["open_time"],
+                open=row["open"],
+                high=row["high"],
+                low=row["low"],
+                close=row["close"],
+                volume=row["volume"],
+            )
+            for row in bars
+        ])
+        self.assertEqual(len(normalized), 5)
+        invalid = Bar(open_time=0, open=100, high=99, low=98, close=100, volume=1)
+        with self.assertRaises(BacktestError):
+            normalize_bars([invalid, *normalize_bars(bars[1:])])
 
 
 if __name__ == "__main__":

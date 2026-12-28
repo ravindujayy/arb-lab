@@ -108,3 +108,12 @@ This evaluator is not yet wired into the Director-Agent or Execution-Agent. Any 
 The adapters reject reports with an unexpected mode or any execution-capable flag. Missing metrics are errors, not zeroes or estimated values. Freqtrade's normalizer does not guarantee a Sharpe ratio or sample duration, so a separately computed Sharpe and explicit sample-day metadata are required. Howtrader duration is taken from its reported `totalDays`; its missing profit factor remains absent. Validation attestations are supplied separately and must be supported by retained test evidence; the adapter does not mark checks as passed by inference.
 
 These are pure data adapters only. They are not yet wired to the Director-Agent, signal gateway, paper ledger or Execution-Agent.
+
+
+### Paper ledger evidence collector
+
+A read-only collector is implemented in `server/integrations/paperValidationEvidence.ts`. It consumes a snapshot shaped like the existing FrameworkPaperStore read model and derives per-framework closed-trade counts, realized net PnL, profit factor where computable, sample duration and realized-equity drawdown. It matches BUY/SELL records chronologically and excludes open positions and unmatched exits from completed-trade counts. The existing SELL realized-PnL field is used because the paper store already subtracts entry and exit fees there.
+
+This is deliberately a **ledger-quality diagnostic**, not proof that a strategy is ready for promotion. The current ledger does not persist exact strategy ID/version on trades, daily equity snapshots, spread/slippage/market-impact, funding/borrow costs or exchange fill records. Therefore the report sets Sharpe to null, marks those evidence dimensions missing, and always returns `eligibleForHumanReview: false` and `executionAllowed: false`. It also flags a history at the 2,000-record retention cap and unmatched entry/exit records.
+
+The collector is not yet wired to an HTTP endpoint or the candidate evaluator. That integration requires a trusted server-side evidence store with immutable report IDs and strategy-version attribution; client-supplied booleans must never be accepted as proof. It does not modify the paper ledger, create signals or orders, or change the Director → Execution-Agent handoff.

@@ -58,3 +58,21 @@ test('historical mode does not reject solely because data is old', () => {
   assert.equal(report.accepted, true);
   assert.ok(report.warnings.length > 0);
 });
+
+test('rejects short-interval overlaps and candle durations inconsistent with timeframe', () => {
+  const shortSpacing = candles();
+  shortSpacing[1] = {
+    ...shortSpacing[1],
+    openTime: shortSpacing[0].openTime + step / 2,
+    closeTime: shortSpacing[0].openTime + step / 2 + step - 1,
+  };
+  const report = auditMarketDataIntegrity(shortSpacing, '1m', now - 1_000, now, { requireFresh: false });
+  assert.equal(report.accepted, false);
+  assert.ok(report.irregularIntervalCount > 0);
+
+  const wrongDuration = candles();
+  wrongDuration[0] = { ...wrongDuration[0], closeTime: wrongDuration[0].openTime };
+  const durationReport = auditMarketDataIntegrity(wrongDuration, '1m', now - 1_000, now);
+  assert.equal(durationReport.accepted, false);
+  assert.equal(durationReport.malformedCount, 1);
+});

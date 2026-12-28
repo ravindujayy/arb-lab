@@ -120,3 +120,8 @@ The collector is not yet wired to an HTTP endpoint or the candidate evaluator. T
 
 
 The paper store has now been extended compatibly for new records: each new BUY position/trade and its eventual SELL carries the originating signal ID, strategy ID, strategy version and timeframe. Existing persisted records remain readable and are explicitly grouped as legacy/unattributed; no history is fabricated or rewritten. Mark-to-market cycles also persist one latest account-equity point per UTC day (up to 3,650 days), and the evidence endpoint returns those account-level snapshots. The endpoint exposes up to the full 2,000-trade retention window rather than truncating it to 500. Account-level daily equity is not misrepresented as strategy-level Sharpe evidence.
+
+
+### Paper ledger matching integrity
+
+The evidence collector now uses collision-safe tuple encoding for source/strategy identity and requires an exact BUY/SELL quantity match (with a small floating-point tolerance) before counting a completed round trip. A mismatched or partial SELL remains unmatched rather than being incorrectly paired with an entry. This matches the current paper store's full-position close behavior; if partial closes are introduced later, the ledger and collector must be upgraded to track remaining quantities explicitly before those records can count as completed trades.

@@ -33,3 +33,11 @@ test('flags insufficient sample and regimes with weak breadth',()=>{
  assert.ok(r.rejectionReasons.some(x=>x.includes('Insufficient trade sample')));
  assert.ok(r.rejectionReasons.some(x=>x.includes('market-regime coverage')));
 });
+
+test('flags tail-loss concentration when the ten largest losses consume gross winning PnL',()=>{
+ const rows=sample().map((t,i)=>i<10?({...t,grossPnlUsd:-20,estimatedCostsUsd:0,netPnlUsd:-20}):t);
+ const r=auditStrategyFragility(rows);
+ assert.ok((r.topTenLosersShareOfGrossProfit ?? 0)>1);
+ assert.ok(r.rejectionReasons.some(x=>x.includes('ten largest gross losses')));
+ assert.equal(r.executionAllowed,false);
+});

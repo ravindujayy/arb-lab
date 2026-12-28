@@ -105,3 +105,20 @@ Arb Lab sends `symbol`, `timeframe`, `startTime`, `endTime`, `strategy`, `initia
 ## Current limitation
 
 The adapter clients and Arb Lab API are implemented in this branch. The three upstream runtimes are **not yet deployed or authenticated**, and the adapter services must be built/configured to this contract before research/backtest calls can reach them. A framework status of `NOT_CONFIGURED` is expected until its adapter URL is set. This branch does not claim backtest results or a live connection without an actual adapter response.
+
+
+## Native Vibe-Trading adapter
+
+A first implementation is included at `adapters/vibe-trading/`. It is a separate FastAPI service; it is not part of the Arb Lab Node process.
+
+- Set `VIBE_TRADING_BASE_URL` to the private Vibe-Trading API base URL.
+- Set `VIBE_TRADING_API_KEY` to the upstream Vibe-Trading API bearer key.
+- Set `VIBE_ADAPTER_API_KEY` to a separate secret shared with Arb Lab's `VIBE_TRADING_ADAPTER_API_KEY`.
+- Set `VIBE_ALLOWED_RUNS_ROOT` to the Vibe runtime's mounted read-only run directory when submitting file-backed research actions.
+- Install `adapters/vibe-trading/requirements.txt` and run the service as described in its README.
+
+The adapter health check calls only `GET /api/research-lab/catalog`. Its backtest bridge calls only `POST /api/research-lab/jobs`, polls the returned job, and retrieves the report with its SHA-256 digest. It does not call live trading, paper-account mutation, wallet or exchange order routes.
+
+For Vibe-Trading, Arb Lab backtest requests must include `nativeAction` and `nativeRequest`. Allowed actions are `walk_forward`, `cost_sensitivity`, `factor_audit` and `replay`; the native request must satisfy the exact upstream Pydantic schema. The `execution` research-lab action is deliberately excluded. `/v1/research` returns an explicit unsupported response because the verified upstream API does not provide a generic structured Spot signal. Therefore Vibe-Trading research reports are not automatically converted into paper trades.
+
+This adapter code is committed but **not deployed or connected**. A staging deployment, real API credentials in deployment secrets, a read-only run-directory mount and an end-to-end report-integrity test are still required.

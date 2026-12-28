@@ -174,3 +174,17 @@ Important limitation: hashing detects later modification but does not authentica
 - Paper attribution is checked against the exact candidate ID and strategy version, with at least one matched closed round trip and no unmatched entry/exit records.
 - This is independent recomputation by the server, not independent provenance: the inputs still originate from the authenticated runner submission. A runner could fabricate both inputs and matching outputs.
 - The evaluator still forces `eligibleForHumanReview: false` and `executionAllowed: false`. Train-only fitting, no-lookahead, completed-candle integrity, exchange fills and durable independent data capture remain unproven.
+
+
+## Strategy fragility audit (diagnostics only)
+
+`server/integrations/strategyFragilityAudit.ts` adds a trade-level diagnostic for recurring failure modes highlighted by bot operators and independent strategy reviews:
+
+- **Cost erosion:** recomputes net PnL consistency from gross PnL less supplied estimated costs and reports costs relative to gross winning PnL.
+- **Lucky-trade dependence:** measures the largest single winner's share of all gross winning PnL and flags excessive concentration.
+- **Regime overfitting:** reports trade count and net PnL by caller-supplied regime, requiring minimum regime breadth and a minimum number of profitable regimes.
+- **Data integrity:** rejects duplicate trade IDs, non-UTC/malformed timestamps, negative costs, non-finite values and inconsistent gross/cost/net arithmetic.
+
+Default diagnostic thresholds are 100 trades, three regimes, ten trades per regime, at least two profitable regimes, and no single trade contributing more than 20% of gross winning PnL. These are configurable research defaults, not universal market truths. Regime labels must come from a documented point-in-time classifier; this module does not invent or infer them.
+
+The audit is intentionally **not wired to order generation or candidate promotion**. It always returns `eligibleForHumanReview: false` and `executionAllowed: false`. Its input costs are estimates, not verified fills; passing the audit does not prove a durable edge, no-lookahead, independent out-of-sample performance or future profitability.

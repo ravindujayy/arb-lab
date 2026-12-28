@@ -94,4 +94,47 @@ router.post('/portfolio/optimize', async (req: Request, res: Response) => {
   }
 });
 
+
+router.post('/strategies/pairs-backtest', async (req: Request, res: Response) => {
+  try {
+    const body = req.body ?? {};
+    const pricesA = body.pricesA;
+    const pricesB = body.pricesB;
+    const assetA = String(body.assetA || '').trim().toUpperCase();
+    const assetB = String(body.assetB || '').trim().toUpperCase();
+    if (!/^[A-Z0-9/-]{2,24}$/.test(assetA) || !/^[A-Z0-9/-]{2,24}$/.test(assetB) ||
+        assetA === assetB || !Array.isArray(pricesA) || !Array.isArray(pricesB) ||
+        pricesA.length !== pricesB.length || pricesA.length < 120 || pricesA.length > 5000 ||
+        !pricesA.every((value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0) ||
+        !pricesB.every((value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0)) {
+      res.status(400).json({ ok: false, error: 'Provide two different assets and aligned positive price arrays containing 120 to 5,000 observations.' });
+      return;
+    }
+    const timeframe = String(body.timeframe || '1h');
+    const lookback = Number(body.lookback ?? 120);
+    const entryZ = Number(body.entryZ ?? 2);
+    const exitZ = Number(body.exitZ ?? 0.25);
+    const stopZ = Number(body.stopZ ?? 4);
+    const feeBps = Number(body.feeBps ?? 5);
+    const slippageBps = Number(body.slippageBps ?? 3);
+    const borrowBpsPerDay = Number(body.borrowBpsPerDay ?? 2);
+    if (!['5m','15m','30m','1h','2h','4h','1d'].includes(timeframe) ||
+        !Number.isInteger(lookback) || lookback < 30 || lookback > 500 ||
+        ![entryZ,exitZ,stopZ,feeBps,slippageBps,borrowBpsPerDay].every(Number.isFinite) ||
+        entryZ < 0.5 || entryZ > 5 || exitZ < 0 || exitZ >= entryZ ||
+        stopZ <= entryZ || stopZ > 8 || feeBps < 0 || feeBps > 100 ||
+        slippageBps < 0 || slippageBps > 100 || borrowBpsPerDay < 0 || borrowBpsPerDay > 500) {
+      res.status(400).json({ ok: false, error: 'Invalid timeframe, lookback, z-score thresholds or cost assumptions.' });
+      return;
+    }
+    res.json(await forward('/v1/strategies/pairs-backtest', {
+      asset_a: assetA, asset_b: assetB, prices_a: pricesA, prices_b: pricesB,
+      timeframe, lookback, entry_z: entryZ, exit_z: exitZ, stop_z: stopZ,
+      fee_bps: feeBps, slippage_bps: slippageBps, borrow_bps_per_day: borrowBpsPerDay,
+    }));
+  } catch (error) {
+    res.status(503).json({ ok: false, mode: 'BACKTEST_RESEARCH_ONLY', failClosed: true, error: error instanceof Error ? error.message : String(error) });
+  }
+});
+
 export default router;

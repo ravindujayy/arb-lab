@@ -6,7 +6,7 @@ from adapters.autohedge.backtest_matrix import run_matrix
 
 
 class BacktestMatrixTests(unittest.TestCase):
-    @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_bars")
+    @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_history")
     @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
     @patch("adapters.autohedge.backtest_matrix.run_backtest")
     def test_runs_each_market_and_preserves_metrics(self, backtest, signals, fetch):
@@ -29,7 +29,7 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(backtest.call_args.kwargs["out_of_sample_signals"], ["HOLD"] * 3)
         self.assertTrue(result["not_live_trading"])
 
-    @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_bars")
+    @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_history")
     def test_failed_market_is_reported_not_dropped(self, fetch):
         fetch.side_effect = RuntimeError("market data unavailable")
         result = run_matrix(["BTCUSDT"], ["1h"])

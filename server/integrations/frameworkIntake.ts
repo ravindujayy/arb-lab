@@ -9,12 +9,11 @@ import {
 const EXCHANGE_INFO_URL = 'https://api.binance.com/api/v3/exchangeInfo';
 const CACHE_TTL_MS = 10 * 60_000;
 const MAX_HISTORY = 500;
+const supportedSymbols = new Set<string>();
+const gate = new FrameworkSignalGate({ supportedSymbols });
+const acceptedSignals: Array<{ acceptedAt: string; signal: FrameworkSignal }> = [];
 
 let symbolCache: { symbols: Set<string>; expiresAt: number } | null = null;
-const gate = new FrameworkSignalGate({
-  supportedSymbols: new Set<string>(),
-});
-const acceptedSignals: Array<{ acceptedAt: string; signal: FrameworkSignal }> = [];
 
 export async function getBinanceSpotUsdtSymbols(now = Date.now()): Promise<Set<string>> {
   if (symbolCache && symbolCache.expiresAt > now) return new Set(symbolCache.symbols);
@@ -44,6 +43,8 @@ export async function getBinanceSpotUsdtSymbols(now = Date.now()): Promise<Set<s
         .map((item) => item.symbol as string)
     );
     symbolCache = { symbols, expiresAt: now + CACHE_TTL_MS };
+    supportedSymbols.clear();
+    for (const symbol of symbols) supportedSymbols.add(symbol);
     return new Set(symbols);
   } finally {
     clearTimeout(timeout);
@@ -64,14 +65,13 @@ export function getFrameworkIntegrationStatus() {
     })),
     acceptedSignalCount: acceptedSignals.length,
     historyLimit: MAX_HISTORY,
+    verifiedSpotUsdtSymbolCount: supportedSymbols.size,
   };
 }
 
 export async function intakeFrameworkSignal(input: unknown): Promise<SignalGateResult> {
-  const symbols = await getBinanceSpotUsdtSymbols();
-  const result = new FrameworkSignalGate({
-    supportedSymbols: symbols,
-  }).evaluate(input);
+  await getBinanceSpotUsdtSymbols();
+  const result = gate.evaluate(input);
 
   if (result.accepted) {
     acceptedSignals.unshift({ acceptedAt: new Date().toISOString(), signal: result.signal });

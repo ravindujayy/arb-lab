@@ -75,8 +75,11 @@ All endpoints report `executionAllowed: false`. The market-data client is instan
 
 Set these as server-side deployment secrets, never in the browser:
 
+- `QUANT_STACK_PROXY_API_KEY` — strong random inbound bearer key required by every `/api/quant-stack/*` request to the Arb Lab server. Generate it with `openssl rand -hex 32`. Requests without the exact `Authorization: Bearer <key>` header receive HTTP 401; if the secret is unset, the proxy fails closed with HTTP 503.
 - `QUANT_STACK_ADAPTER_URL` — private HTTPS base URL for this service.
-- `QUANT_STACK_ADAPTER_API_KEY` — must match `QUANT_STACK_API_KEY` in this service.
+- `QUANT_STACK_ADAPTER_API_KEY` — outbound server-to-adapter key; must match `QUANT_STACK_API_KEY` in this service.
+
+The proxy key and adapter key protect different network boundaries. Do not reuse the adapter key as the inbound proxy key. Any internal service or operator calling the Arb Lab proxy must attach the proxy bearer header. The key is not a browser/client-side setting.
 
 HTTP is accepted only for loopback development. Do not expose this service publicly without HTTPS and a strong API key.
 

@@ -10,7 +10,7 @@ This audit checks the upstream repository source rather than assuming that a REA
 |---|---|---|
 | TradingAgents | Node.js package/CLI. Its source exports a programmatic `createEngine(settings)`; `Engine.ask(question)` returns a streamed turn/event interface. | Build a Node sidecar adapter around the engine. Treat output as research text with citations first; do not convert prose into an executable signal until a strict, evidence-backed structured output contract is implemented and tested. |
 | Vibe-Trading | Python FastAPI app. Authenticated research-lab catalog/job/report routes; separate authenticated paper-account routes. Research-lab actions include `execution`, `cost_sensitivity`, `walk_forward`, `factor_audit`, and `replay`. | Best candidate for first native service adapter, but its research-lab is not a generic spot-signal endpoint. Use native backtest/research job APIs for supported actions and preserve report hashes/provenance. Do not treat its paper-account API as Arb Lab's ledger. |
-| AutoHedge | Python/Swarms multi-agent app. `AutoHedge.run(task)` invokes the director agent; agent chain includes quant, risk, sentiment and an execution-agent handoff. README states Solana autonomous trading support. | Keep disabled from execution. If used, create a separately deployed research-only fork/wrapper with execution handoff removed, wallet/private-key environment absent, and network egress restricted. Do not run upstream autonomous mode as an Arb Lab signal provider. |
+| AutoHedge | Python/Swarms multi-agent app. `AutoHedge.run(task)` invokes the Director; the Director can hand off to Quant, Risk, Sentiment and the Execution-Agent. The Execution-Agent generates trade-order parameters. README states autonomous Solana trading support. | Preserve the Execution-Agent, its prompt and the Director handoff exactly. Add a strategy-quality overlay only to Director, Quant, Risk and Sentiment prompts. Keep order execution semantics unchanged; validate the original execution wiring and isolate secrets/network permissions. |
 
 ## Verified source-level details
 
@@ -80,3 +80,27 @@ Primary upstream files:
 ## Current deployment status
 
 This is a source audit and implementation plan only. No upstream framework runtime has been installed or deployed, no adapter URL/API key has been configured, no model call has been made, and no trade/backtest result is claimed. Arb Lab PR #31 remains a draft and must not be merged on the strength of this audit alone.
+
+
+## AutoHedge strategy-quality overlay (2026-12-28)
+
+Arb Lab now contains a separate overlay at `adapters/autohedge/strategy_overlay.py`.
+It replaces only the Director, Quant, Risk and Sentiment prompt constants before
+the upstream workers module is imported. It intentionally does not define or
+modify `EXECUTION_PROMPT`, `execution_agent`, `ALL_AGENTS` or
+`director_agent`. The Director's original ability to hand work to the
+**Execution-Agent** is retained.
+
+The overlay improves regime classification, competing-thesis review, data
+quality, cost-aware expectancy, walk-forward validation, calibrated confidence,
+tail-risk/correlation assessment, position-sizing discipline and sentiment
+source provenance. It does not claim that LLM prompts alone calculate reliable
+market statistics: deterministic OHLCV analytics and verified backtests remain
+required. Unit tests check that the execution prompt and execution wiring are
+not part of the overlay. CI compiles and runs those tests.
+
+The upstream AutoHedge system is not yet deployed or connected to Arb Lab.
+The overlay is committed as a separately loadable integration component; it
+has not been exercised against a live AutoHedge runtime. No profitability
+improvement is claimed. Preserve the existing Execution-Agent handoff and
+execution order in all subsequent work.

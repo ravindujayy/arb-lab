@@ -226,7 +226,7 @@ def run_matrix(
                 for row in interval_rows
                 if row["strategy_comparison"][candidate]["holdout_equity_curve"]
             }
-            portfolio_risk[interval][candidate] = analyze_portfolio_curves(curves)
+            annualization = {"1h": 8760, "4h": 2190, "1d": 365}.get(interval, 365)\n            portfolio_risk[interval][candidate] = analyze_portfolio_curves(\n                curves, periods_per_year=annualization\n            )
     ranked = sorted(
         successes,
         key=lambda r: (

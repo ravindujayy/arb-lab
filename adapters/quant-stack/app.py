@@ -91,6 +91,7 @@ class PairsBacktestRequest(BaseModel):
     fee_bps: float = Field(default=5.0, ge=0.0, le=100.0)
     slippage_bps: float = Field(default=3.0, ge=0.0, le=100.0)
     borrow_bps_per_day: float = Field(default=2.0, ge=0.0, le=500.0)
+    pair_universe_size: int = Field(default=1, ge=1, le=1000)
 
     @field_validator("asset_a", "asset_b")
     @classmethod
@@ -177,7 +178,9 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     cointegration_pvalues = []
     cointegration_qualified_bars = 0
     cointegration_rejected_bars = 0
-    cointegration_threshold = 0.05
+    # Bonferroni adjustment across the caller-declared candidate-pair universe.
+    cointegration_familywise_alpha = 0.05
+    cointegration_threshold = cointegration_familywise_alpha / req.pair_universe_size
 
     for i in range(req.lookback, len(a) - 1):
         # Fit hedge ratio using bars strictly before the decision bar.
@@ -309,6 +312,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "exitZ": req.exit_z, "stopZ": req.stop_z,
             "feeBpsPerLeg": req.fee_bps, "slippageBpsPerLeg": req.slippage_bps,
             "borrowBpsPerDay": req.borrow_bps_per_day,
+            "pairUniverseSize": req.pair_universe_size,
         },
         "metrics": {
             "netReturnPct": total_net * 100.0,
@@ -324,7 +328,9 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "winRatePct": (wins / len(completed_trades) * 100.0) if completed_trades else 0.0,
             "exposurePct": exposure_periods / len(returns_array) * 100.0,
             "averageHedgeRatio": float(np.mean(beta_samples)) if beta_samples else None,
+            "cointegrationFamilywiseAlpha": cointegration_familywise_alpha,
             "cointegrationPValueThreshold": cointegration_threshold,
+            "pairUniverseSize": req.pair_universe_size,
             "cointegrationQualifiedBars": cointegration_qualified_bars,
             "cointegrationRejectedBars": cointegration_rejected_bars,
             "averageRollingCointegrationPValue": float(np.nanmean(cointegration_pvalues)) if np.isfinite(cointegration_pvalues).any() else None,
@@ -335,8 +341,8 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "Rolling hedge ratios and z-scores use only observations available before each decision bar.",
             "A position decided at a candle close is applied to the following candle.",
             "This is a simplified close-to-close model; it does not simulate order-book depth, partial fills, funding changes or exchange outages.",
-            "New entries require a trailing-window Engle-Granger cointegration p-value below 0.05; the test uses prior bars only. This rolling filter is not proof of a stable relationship and overlapping tests create selection risk.",
-            "The Engle-Granger filter is a residual-based cointegration test, not a standalone proof of spread stationarity or future stability; use multiple-testing-aware pair selection and walk-forward validation.",
+            "New entries require a trailing-window Engle-Granger cointegration p-value below the Bonferroni-adjusted threshold 0.05 / pairUniverseSize; declare the full candidate-pair universe before selection. The test uses prior bars only.",
+            "Bonferroni corrects across the declared pair universe, not repeated overlapping time-window tests. The Engle-Granger filter is not proof of future stability; use pre-registered pair universes and walk-forward validation.",
             "Any position still open at the final evaluated close is forcibly liquidated and its estimated exit cost is included.",
             "No live orders are created and no profitability is guaranteed.",
         ],

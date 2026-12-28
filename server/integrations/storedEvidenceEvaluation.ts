@@ -8,6 +8,15 @@ import {
   type StrategyEvaluationPolicy,
 } from './strategyEvaluation.ts';
 
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 export interface StoredEvidenceEvaluationRequest {
   candidateId: string;
   strategyVersion: string;
@@ -68,7 +77,7 @@ export function evaluateStoredResearchEvidence(
           input.trades as FragilityTrade[],
           input.policy as FragilityPolicy | undefined,
         );
-        if (!expectedReport || JSON.stringify(fragilityAudit) !== JSON.stringify(expectedReport)) {
+        if (!expectedReport || stableJson(fragilityAudit) !== stableJson(expectedReport)) {
           throw new Error('Fragility audit report does not match server recomputation.');
         }
       } catch (error) {

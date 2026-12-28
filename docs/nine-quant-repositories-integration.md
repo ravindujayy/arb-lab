@@ -1,0 +1,75 @@
+# Nine-repository quant integration plan
+
+This branch is the integration workspace for the nine repositories supplied for Arb Lab. It is intentionally not merged into `main`.
+
+## Design rule
+
+Arb Lab remains the system of record. External projects provide market data, candidate strategies, research, backtests or portfolio analytics. They do not become competing order managers.
+
+The existing Director-Agent must retain its handoff to the **Execution-Agent**, which generates trade orders. Do not remove, replace, bypass or silently rewrite that handoff. Strategy-quality work may improve research and risk context supplied to the Director, Quant, Risk and Sentiment agents; it must not change the execution-agent prompt or its wiring without an explicit separate decision.
+
+## Repository-by-repository integration
+
+| Upstream repository | Intended role in Arb Lab | Integration form | Status in this branch |
+|---|---|---|---|
+| `ccxt/ccxt` | Normalized exchange market data and later exchange metadata comparison | Isolated Python quant-stack service; public OHLCV only initially | Implemented in `adapters/quant-stack`; deployment still required |
+| `dcajasn/Riskfolio-Lib` | Historical portfolio risk allocation using CVaR | Same isolated Python service; returns in, suggested weights out | Implemented as research-only endpoint; not yet connected to an Arb Lab portfolio ledger |
+| `freqtrade/freqtrade` | Strategy research, historical data handling, backtesting, hyperparameter search and FreqAI experiments | Separate pinned Python runner; export reproducible metrics/trades as JSON | Planned; no runtime deployed |
+| `je-suis-tm/quant-trading` | Candidate pair-trading, statistical-arbitrage, momentum and mean-reversion research | Selectively port strategies into Arb Lab's existing backtest contract | Research catalogue only; each strategy requires code review and realistic cost model |
+| `51bitquant/howtrader` | Event-driven strategy and backtest research | Separate Python runner; no second order manager | Planned; no runtime deployed |
+| `StockSharp/StockSharp` | Optional cross-asset market-data and strategy research where a required venue is unsupported elsewhere | Separate .NET service only if a measured data/connectivity gap justifies it | Deferred due to runtime and language overhead |
+| `EliteQuant/EliteQuant` | Quant research reading list and reference map | Curated knowledge, no runtime dependency | Reference only |
+| `cybergeekgyan/Quant-Developers-Resources` | Quant engineering, statistics, time-series and risk reference material | Curated knowledge, no runtime dependency | Reference only |
+| `quant-science/sunday-quant-scientist` | Practical educational notebooks and research patterns | Selectively reproduce tested methods in Arb Lab | Reference only |
+
+## Implemented quant-stack API
+
+The Python service is at `adapters/quant-stack/`.
+
+- `GET /health`
+- `POST /v1/market/snapshot` — CCXT public OHLCV, completed candles only.
+- `POST /v1/portfolio/optimize` — Riskfolio-Lib historical CVaR minimum-risk weights.
+
+Arb Lab exposes the service through:
+
+- `GET /api/quant-stack/status`
+- `POST /api/quant-stack/market/snapshot`
+- `POST /api/quant-stack/portfolio/optimize`
+
+Set server-side secrets:
+
+- `QUANT_STACK_ADAPTER_URL`
+- `QUANT_STACK_ADAPTER_API_KEY`
+
+Set `QUANT_STACK_API_KEY` in the adapter service to the same secret. Use private HTTPS in deployment. Do not place credentials in the frontend or commit them.
+
+## Strategy quality and drawdown controls
+
+All candidate strategies must pass the same evaluation pipeline before being promoted:
+
+1. Verify symbol, venue, candle timestamps and data completeness.
+2. Exclude unfinished candles and prevent look-ahead/data leakage.
+3. Include venue-specific fees, spread, slippage, funding, borrow, gas, latency and liquidity where applicable.
+4. Use chronological train/validation/test splits and walk-forward evaluation.
+5. Include out-of-sample results, trade count, exposure, turnover, profit factor, expectancy, Sharpe/Sortino, max drawdown, tail loss and capacity.
+6. Run parameter and cost sensitivity; reject fragile strategies whose edge disappears under modest adverse assumptions.
+7. Test across market regimes and correlated assets; avoid counting highly correlated strategies as independent diversification.
+8. Keep candidate allocations as recommendations. Arb Lab's existing hard risk limits, exposure limits, circuit breakers and pause controls remain authoritative.
+9. Promote only after reproducible PAPER/shadow evidence. Keep a versioned rollback path.
+
+A higher gross win rate is not the objective. The objective is durable net expectancy with controlled drawdown after realistic costs.
+
+## Important limits
+
+- CCXT's unified API does not guarantee every exchange exposes identical symbols, candle histories, precision, market types or rate limits.
+- Riskfolio weights are historical optimization outputs, not forecasts or guaranteed allocations. Use only synchronized, sufficiently long returns.
+- Freqtrade and Howtrader must run isolated from Arb Lab's own order path. Do not let their live execution or exchange credential systems become a second executor.
+- Quant Trading scripts must be audited for look-ahead bias and frictionless assumptions before reuse.
+- StockSharp is a substantial .NET subsystem and should be justified by a real venue/data need.
+- The three knowledge repositories are not executable trading engines.
+- The previous TradingAgents, Vibe-Trading and AutoHedge adapters are not considered deployed merely because their code exists. They need their own runtime, credentials, health checks and end-to-end staging validation.
+- AutoHedge's Director-to-Execution-Agent handoff and order-generation behavior must remain intact.
+
+## Acceptance gate
+
+No repository is called "working" until its runtime is deployed, health-checked, called with real inputs, and its output is validated in Arb Lab. No strategy is called profitable until its net-of-cost out-of-sample and PAPER evidence is reproducible. No live trading or wallet signing is enabled by this integration branch.

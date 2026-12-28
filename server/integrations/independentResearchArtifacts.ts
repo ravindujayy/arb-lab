@@ -62,7 +62,11 @@ export function verifyIndependentResearchArtifacts(
 
   const paperInput = record(report.paperLedgerSnapshot, 'paperLedgerSnapshot');
   const paperExpected = record(report.paperValidationReport, 'paperValidationReport');
-  const paper = collectFrameworkPaperEvidence(paperInput as unknown as FrameworkPaperLedgerSnapshot, paperExpected.generatedAt as string);
+  if (paperInput.execution !== 'PAPER' || !Array.isArray(paperInput.trades) ||
+      !Array.isArray(paperInput.openPositions) || typeof paperExpected.generatedAt !== 'string') {
+    throw new Error('Paper evidence must come from a valid PAPER-mode ledger snapshot.');
+  }
+  const paper = collectFrameworkPaperEvidence(paperInput as unknown as FrameworkPaperLedgerSnapshot, paperExpected.generatedAt);
   assertSame(paper, paperExpected, 'Paper-ledger evidence report');
   if (paper.executionAllowed !== false || paper.mode !== 'PAPER_LEDGER_EVIDENCE_ONLY') {
     throw new Error('Paper-ledger artifact has an invalid research-only mode.');
@@ -70,8 +74,10 @@ export function verifyIndependentResearchArtifacts(
   const matching = paper.sources.filter(source =>
     source.strategyId === identity.candidateId && source.strategyVersion === identity.strategyVersion &&
     source.strategyIdentityVerified);
-  const candidatePaperAttributionVerified = matching.length === 1 &&
-    matching[0].closedTrades >= 1 && matching[0].unmatchedBuys === 0 && matching[0].unmatchedSells === 0;
+  const candidatePaperAttributionVerified = paperInput.execution === 'PAPER' &&
+    !paper.historyRetentionLimitReached && matching.length === 1 &&
+    matching[0].closedTrades >= 1 && matching[0].feesComplete &&
+    matching[0].unmatchedBuys === 0 && matching[0].unmatchedSells === 0;
 
   return {
     independentlyRecomputed: true,

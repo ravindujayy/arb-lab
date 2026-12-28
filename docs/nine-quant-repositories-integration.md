@@ -141,3 +141,10 @@ A pure validator is implemented in `server/integrations/walkForwardValidation.ts
 Each test fold is evaluated independently with the assumption-based spread, slippage, impact, funding and borrow stress calculator. The report retains per-fold trade count, test duration, stressed net PnL/return, estimated costs and drawdown. Defaults require at least three folds, ten closed trades per fold, drawdown no greater than 10%, and positive mean fold return after stressed costs. A policy can additionally require every fold to be positive. The mean return is explicitly an arithmetic mean of independent fold returns, not a compounded portfolio return.
 
 Important limitation: this validator does not fit or refit strategy parameters. Train boundaries are metadata; the external strategy runner must separately prove that each fold's model fitting and parameter selection used only information available before that fold's test start. This report is research-only, always has `executionAllowed: false`, and does not connect to signals, the paper ledger, Director-Agent or Execution-Agent.
+
+
+## Research evidence provenance envelope
+
+The first provenance layer is implemented in `server/integrations/researchEvidenceProvenance.ts`. It creates a canonical SHA-256 envelope binding a candidate ID/version to a strategy-source hash, runner ID/version/build hash, venue/symbol/timeframe/data range/candle count/dataset hash, and the normalized report hash. It rejects malformed hashes, invalid date ranges, empty datasets and non-finite/non-JSON report values. The envelope is explicitly `RESEARCH_EVIDENCE_PROVENANCE_ONLY` with `executionAllowed: false`; tests cover determinism and tamper detection.
+
+Important limitation: hashing detects later modification but does not authenticate the runner or prove that a dataset/source was genuinely used. Runner identity and source/data provenance remain claims until a restricted authenticated ingestion path and independently attested runner are deployed. This module is not connected to Director-Agent, Execution-Agent, order generation, strategy promotion or live trading.

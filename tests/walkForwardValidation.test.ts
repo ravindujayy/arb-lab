@@ -27,7 +27,7 @@ function tradesForFold(foldIndex: number, pnl = 20): WalkForwardTrade[] {
 }
 test('validates three chronological untouched test windows after stressed costs', () => {
   const trades = [...tradesForFold(0), ...tradesForFold(1), ...tradesForFold(2)];
-  const report = validateWalkForward(folds, trades, assumptions, 10_000);
+  const report = validateWalkForward(folds, trades, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' });
   assert.equal(report.mode, 'CHRONOLOGICAL_WALK_FORWARD_RESEARCH_ONLY');
   assert.equal(report.executionAllowed, false);
   assert.equal(report.eligibleForHumanReview, true);
@@ -37,31 +37,31 @@ test('validates three chronological untouched test windows after stressed costs'
 });
 test('rejects overlapping or non-chronological test windows', () => {
   const invalid = [folds[0], { ...folds[1], trainEnd: '2025-02-20T00:00:00Z', testStart: '2025-02-20T00:00:00Z', testEnd: '2025-03-15T00:00:00Z' }, folds[2]];
-  assert.throws(() => validateWalkForward(invalid, [], assumptions, 10_000), /chronological and non-overlapping/);
+  assert.throws(() => validateWalkForward(invalid, [], assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' }), /chronological and non-overlapping/);
 });
 test('rejects trades outside all test windows instead of silently counting them', () => {
   const trades = [...tradesForFold(0), ...tradesForFold(1), ...tradesForFold(2), {
     ...tradesForFold(0)[0], id: 'training-leak', exitTime: '2025-01-15T12:00:00Z',
   }];
-  assert.throws(() => validateWalkForward(folds, trades, assumptions, 10_000), /exactly one test window/);
+  assert.throws(() => validateWalkForward(folds, trades, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' }), /exactly one test window/);
 });
 test('fails human-review eligibility when any fold lacks the minimum trade count', () => {
   const trades = [...tradesForFold(0), ...tradesForFold(1).slice(0, 9), ...tradesForFold(2)];
-  const report = validateWalkForward(folds, trades, assumptions, 10_000);
+  const report = validateWalkForward(folds, trades, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' });
   assert.equal(report.eligibleForHumanReview, false);
   assert.match(report.foldResults[1].rejectionReasons.join(' '), /Insufficient test trades/);
 });
 test('rejects duplicate trade IDs and invalid timestamps', () => {
   const trades = [...tradesForFold(0), ...tradesForFold(1), ...tradesForFold(2)];
   trades[1] = { ...trades[1], id: trades[0].id };
-  assert.throws(() => validateWalkForward(folds, trades, assumptions, 10_000), /unique/);
+  assert.throws(() => validateWalkForward(folds, trades, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' }), /unique/);
   const badTime = [...tradesForFold(0), ...tradesForFold(1), ...tradesForFold(2)];
   badTime[0] = { ...badTime[0], exitTime: 'not-a-date' };
   assert.throws(() => validateWalkForward(folds, badTime, assumptions, 10_000), /UTC ISO-8601/);
 });
 test('rejects a negative mean return after stress costs', () => {
   const trades = [...tradesForFold(0, -20), ...tradesForFold(1, -20), ...tradesForFold(2, -20)];
-  const report = validateWalkForward(folds, trades, assumptions, 10_000);
+  const report = validateWalkForward(folds, trades, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' });
   assert.equal(report.eligibleForHumanReview, false);
   assert.match(report.rejectionReasons.join(' '), /Mean fold net return/);
 });

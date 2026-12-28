@@ -121,6 +121,11 @@ class PairsBacktestRequest(BaseModel):
         return value
 
 
+def _compound_trade_return(previous_return: float, period_return: float) -> float:
+    """Compound sequential net returns for one continuously open trade."""
+    return (1.0 + previous_return) * (1.0 + period_return) - 1.0
+
+
 def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     if req.asset_a == req.asset_b:
         raise ValueError("Pair assets must be different")
@@ -209,7 +214,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             trade_count += 1
             active_trade_return = 0.0
         if desired_position != 0:
-            active_trade_return = (1.0 + active_trade_return) * (1.0 + net) - 1.0
+            active_trade_return = _compound_trade_return(active_trade_return, net)
             exposure_periods += 1
         elif position != 0:
             # Include the exit transaction cost in the completed trade result.
@@ -240,7 +245,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         exit_cost = exit_turnover_fraction * fee_rate
         total_cost += exit_cost
         equity *= max(0.0, 1.0 - exit_cost)
-        active_trade_return = (1.0 + active_trade_return) * (1.0 - exit_cost) - 1.0
+        active_trade_return = _compound_trade_return(active_trade_return, -exit_cost)
         completed_trades.append(active_trade_return)
         if active_trade_return > 0:
             wins += 1

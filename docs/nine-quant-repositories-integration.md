@@ -188,3 +188,12 @@ Important limitation: hashing detects later modification but does not authentica
 Default diagnostic thresholds are 100 trades, three regimes, ten trades per regime, at least two profitable regimes, and no single trade contributing more than 20% of gross winning PnL. These are configurable research defaults, not universal market truths. Regime labels must come from a documented point-in-time classifier; this module does not invent or infer them.
 
 The audit is intentionally **not wired to order generation or candidate promotion**. It always returns `eligibleForHumanReview: false` and `executionAllowed: false`. Its input costs are estimates, not verified fills; passing the audit does not prove a durable edge, no-lookahead, independent out-of-sample performance or future profitability.
+
+
+## Research evidence storage deployment
+
+The authenticated research evidence API stores immutable, integrity-checked JSON records on the server filesystem. The store directory is selected by the server-side `RESEARCH_EVIDENCE_STORE_DIR` setting; if unset, it defaults to `data/research-evidence` under the process working directory.
+
+For hosted deployments, configure this variable to an explicitly mounted persistent volume path. A container's writable layer or ephemeral filesystem is not durable across redeployments, restarts or instance replacement. Do not treat successful API writes as durable evidence until a restart/redeployment retention check has passed. The repository does not assume a hosting provider or provision a volume automatically; the mount and backup policy must be configured in the selected hosting environment.
+
+Keep the volume private to the server process, restrict filesystem permissions, and include the evidence directory in a tested backup/restore procedure. Do not expose it as static web content. Evidence read/list/evaluate routes require the configured research-runner authentication and fail closed when credentials are absent.

@@ -206,3 +206,28 @@ The stored-evidence evaluation path now also recomputes an optional `independent
 A standalone diagnostic is implemented in `server/integrations/marketDataIntegrity.ts`. It checks OHLCV shape and price consistency, duplicate and out-of-order timestamps, missing intervals, unfinished/future candles, implausible fetch clocks and live-data staleness. Live defaults fail closed on stale, open, duplicated, out-of-order or gapped candles. Historical replay can explicitly set `requireFresh=false` so old test windows are not incorrectly rejected for age; structural checks remain enabled by default.
 
 The report is diagnostic only and always sets `executionAllowed: false`. The live OHLCV fetch boundary in `server/ai/marketData.ts` now removes only the final forming candle (which exchanges commonly include), rejects unfinished candles in earlier rows, runs this gate on completed candles before returning data to downstream consumers, and tries the next configured exchange source when a feed fails integrity. This protects consumers of that shared candle-fetch function; it does not claim that every independent data source or ticker path is covered. A later integration must place it at the shared market-data boundary and preserve completed-candle semantics. It does not create or alter orders, add a second pause manager, or change the Director → Execution-Agent order-generation handoff.
+
+
+## Community-derived failure-mode research (diagnostics only)
+
+The following Reddit discussions were reviewed as practitioner anecdotes and hypothesis sources, not independently verified performance evidence:
+
+- https://www.reddit.com/r/CryptoTradingBot/comments/1ymg87z/ai_trading_bot/
+- https://www.reddit.com/r/Daytrading/comments/1yk9nv2/been_building_a_crypto_trading_bot_in_my_spare/
+- https://www.reddit.com/r/ai_trading/comments/1ysk537/my_ai_trading_bot_made_472_trades_six_of_them/
+- https://www.reddit.com/r/CryptoTradingBot/comments/1uokl69/we_analyzed_100_crypto_trading_bots/
+- https://www.reddit.com/r/ai_trading/comments/1xm1jjp/ive_spent_weeks_building_crypto_trading_bots_with/
+
+Research implications for Arb Lab:
+
+1. **Measure expectancy, not win rate.** Report net expectancy per closed trade after fees, spread, slippage, funding/borrow and impact assumptions. A high win rate can conceal a small number of account-damaging losses.
+2. **Expose tail-loss concentration.** The fragility audit now reports the sum of the ten largest gross losses as a fraction of gross winning PnL. Its default diagnostic threshold is 1.0; exceeding it flags that the ten largest losses would consume more than all gross winners. This is a historical warning, not a future-loss bound or a position-sizing control.
+3. **Use matched random-entry baselines.** Compare each candidate against random entries using the same exits, sizing, data window and cost model. A signal that cannot beat a fair baseline has not demonstrated incremental edge.
+4. **Pre-register the experiment.** Freeze strategy source/version, parameters, data range, validation splits, cost assumptions and pass/fail thresholds before evaluation. Record every later change as a new candidate version; do not repeatedly tune against the same holdout.
+5. **Validate beyond a single backtest.** Combine chronological walk-forward and untouched forward tests with adverse-cost stress, parameter sensitivity, market-regime coverage, Monte Carlo/trade-order resampling and multiple-testing-aware statistics where sample size permits.
+6. **Treat risk controls as independent safety boundaries.** Research must explicitly test position sizing, concurrent exposure, daily/account drawdown limits, stop-trigger/fill assumptions, stale-data handling and restart/rollback behavior. A stop instruction in a strategy report is not evidence that an exchange stop was accepted or filled.
+7. **Do not let AI override a failed thesis.** Strategy explanations or conversational instructions must not supersede predeclared invalidation criteria, hard risk limits or circuit breakers. Parameter changes after losses require a new version and a fresh validation path.
+
+The short two-week performance report's EMA/ADX trend filter, 15-minute pullback confirmation, RSI/volume/VWAP checks and ATR-based stops are recorded only as a candidate hypothesis for controlled testing. They are not adopted as a production strategy based on self-reported short-window results.
+
+These findings add research and audit requirements only. They do not change order generation, order execution, the Director-Agent → **Execution-Agent** handoff, or any existing execution wiring. The Execution-Agent remains responsible for generating trade orders. No Reddit result is treated as independently verified, and no strategy is promoted on community claims alone.

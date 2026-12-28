@@ -281,6 +281,6 @@ def test_pairs_backtest_reports_cointegration_gate():
     payload = response.json()
     metrics = payload["metrics"]
     assert metrics["cointegrationPValueThreshold"] == 0.05
-    assert metrics["cointegrationQualifiedBars"] + metrics["cointegrationRejectedBars"] == payload["barsEvaluated"] + 1
+    assert metrics["cointegrationQualifiedBars"] + metrics["cointegrationRejectedBars"] == payload["barsEvaluated"]
     assert metrics["cointegrationQualifiedBars"] > 0
     assert any("Engle-Granger" in warning for warning in payload["warnings"])

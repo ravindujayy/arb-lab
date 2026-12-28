@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hasExecutedAdaptiveIntent } from '../server/ai/adaptive/adaptiveStore.ts';
 

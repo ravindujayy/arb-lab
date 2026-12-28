@@ -36,7 +36,7 @@ test('detects overfills and filled-status quantity mismatch', () => {
 });
 
 test('detects stale open orders and counts partial fills', () => {
-  const order = { ...base.orders[0], status: 'PARTIALLY_FILLED' as const, filledQuantity: 0.04, updatedAt: '2026-12-28T08:00:00.000Z' };
+  const order = { ...base.orders[0], status: 'PARTIALLY_FILLED' as const, filledQuantity: 0.04, createdAt: '2026-12-28T07:59:00.000Z', updatedAt: '2026-12-28T08:00:00.000Z' };
   const report = reconcileExecutionState({ ...base, orders: [order] });
   assert.equal(report.openOrderCount, 1);
   assert.equal(report.partiallyFilledOrderCount, 1);

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+import hmac
 from typing import Literal
 
 import ccxt
@@ -25,7 +26,7 @@ TIMEFRAME_MS = {
 async def authorize(authorization: str | None = Header(default=None)) -> None:
     if not API_KEY:
         raise HTTPException(status_code=503, detail="Quant stack adapter is locked until QUANT_STACK_API_KEY is configured")
-    if authorization != f"Bearer {API_KEY}":
+    if authorization is None or not hmac.compare_digest(authorization, f"Bearer {API_KEY}"):
         raise HTTPException(status_code=401, detail="Invalid quant-stack adapter credentials")
 
 

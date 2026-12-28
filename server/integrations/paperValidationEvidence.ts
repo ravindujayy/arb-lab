@@ -18,6 +18,18 @@ export interface PaperLedgerTrade {
   realizedPnlUsd: number;
   reason: string;
   timestamp: string;
+  signalId?: string;
+  strategyId?: string;
+  strategyVersion?: string;
+  timeframe?: string;
+}
+
+export interface PaperDailyEquitySnapshot {
+  date: string;
+  timestamp: string;
+  equityUsd: number;
+  cashUsd: number;
+  openPositionCount: number;
 }
 
 export interface FrameworkPaperLedgerSnapshot {
@@ -29,12 +41,16 @@ export interface FrameworkPaperLedgerSnapshot {
   halted: boolean;
   openPositions: Array<{ source: string; symbol: string; quantity: number; currentPrice: number }>;
   trades: PaperLedgerTrade[];
+  dailyEquitySnapshots?: PaperDailyEquitySnapshot[];
   updatedAt: string;
   execution: string;
 }
 
 export interface PaperSourceEvidence {
   source: string;
+  strategyId: string | null;
+  strategyVersion: string | null;
+  timeframe: string | null;
   closedTrades: number;
   unmatchedBuys: number;
   unmatchedSells: number;
@@ -65,6 +81,8 @@ export interface PaperValidationReport {
   historyRetentionLimitReached: boolean;
   openPositionCount: number;
   ledgerEquityUsd: number;
+  dailyEquitySnapshotCount: number;
+  dailyEquitySnapshots: PaperDailyEquitySnapshot[];
   sources: PaperSourceEvidence[];
   limitations: string[];
 }
@@ -102,14 +120,18 @@ export function collectFrameworkPaperEvidence(
   const groups = new Map<string, PaperLedgerTrade[]>();
   for (const trade of snapshot.trades) {
     if (!validTrade(trade)) continue;
-    const rows = groups.get(trade.source) ?? [];
+    const identity = trade.strategyId && trade.strategyVersion
+      ? `${trade.source}|${trade.strategyId}|${trade.strategyVersion}|${trade.timeframe ?? 'unknown'}`
+      : `${trade.source}|legacy-unattributed`;
+    const rows = groups.get(identity) ?? [];
     rows.push(trade);
-    groups.set(trade.source, rows);
+    groups.set(identity, rows);
   }
 
   const sources: PaperSourceEvidence[] = [];
-  for (const [source, rows] of groups) {
+  for (const [identity, rows] of groups) {
     const ordered = [...rows].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    const [source, strategyId, strategyVersion, timeframe] = identity.split('|');
     const openBuys = new Map<string, PaperLedgerTrade[]>();
     const closed: Array<{ pnl: number; timestamp: number }> = [];
     let unmatchedSells = 0;
@@ -156,11 +178,12 @@ export function collectFrameworkPaperEvidence(
     const first = closed.length ? Math.min(...closed.map((trade) => trade.timestamp)) : null;
     const last = closed.length ? Math.max(...closed.map((trade) => trade.timestamp)) : null;
     const sampleDays = first === null || last === null ? 0 : calendarDays(first, last);
+    const strategyIdentityVerified = strategyId !== 'legacy-unattributed' && Boolean(strategyVersion);
     const reasons = [
-      'The paper ledger does not persist strategy ID/version, so trades cannot be attributed to an exact candidate.',
+      ...(strategyIdentityVerified ? [] : ['Legacy paper trades have no persisted strategy ID/version and cannot be attributed to an exact candidate.']),
       'Ticker-price simulation is not an exchange fill record; spread, slippage and market impact are not evidenced.',
       'Funding/borrow costs and adverse-cost stress are not recorded in this ledger.',
-      'No daily equity snapshots exist, so a defensible daily Sharpe ratio cannot be calculated.',
+      'Daily equity snapshots are account-level, not strategy-isolated; a strategy Sharpe ratio cannot be calculated safely.',
       'Out-of-sample, walk-forward, no-lookahead and completed-candle attestations are not present in the ledger.',
     ];
     if (unmatchedBuys || unmatchedSells) reasons.push('The retained trade history contains unmatched entry/exit records.');
@@ -168,6 +191,9 @@ export function collectFrameworkPaperEvidence(
 
     sources.push({
       source,
+      strategyId: strategyIdentityVerified ? strategyId : null,
+      strategyVersion: strategyIdentityVerified ? strategyVersion : null,
+      timeframe: strategyIdentityVerified && timeframe !== 'unknown' ? timeframe : null,
       closedTrades: closed.length,
       unmatchedBuys,
       unmatchedSells,
@@ -183,7 +209,7 @@ export function collectFrameworkPaperEvidence(
       slippageRecorded: false,
       fundingRecorded: false,
       exchangeFillsVerified: false,
-      strategyIdentityVerified: false,
+      strategyIdentityVerified,
       sharpeRatio: null,
       eligibleForHumanReview: false,
       rejectionReasons: reasons,
@@ -199,11 +225,21 @@ export function collectFrameworkPaperEvidence(
     historyRetentionLimitReached: snapshot.trades.length >= 2_000,
     openPositionCount: snapshot.openPositions.length,
     ledgerEquityUsd: snapshot.equityUsd,
+    dailyEquitySnapshotCount: Array.isArray(snapshot.dailyEquitySnapshots) ? snapshot.dailyEquitySnapshots.length : 0,
+    dailyEquitySnapshots: Array.isArray(snapshot.dailyEquitySnapshots)
+      ? snapshot.dailyEquitySnapshots.filter((point) =>
+          Boolean(point.date) && Number.isFinite(Date.parse(point.timestamp)) &&
+          finite(point.equityUsd) && point.equityUsd >= 0 &&
+          finite(point.cashUsd) && point.cashUsd >= 0 &&
+          Number.isInteger(point.openPositionCount) && point.openPositionCount >= 0)
+      : [],
     sources,
     limitations: [
       'This collector is read-only and does not change the paper ledger or create orders.',
       'Only matched, closed BUY/SELL round trips count as completed trades; open positions are excluded.',
       'SELL realized PnL is used because the existing store records it net of entry and exit fees.',
+      'Strategy identity is only available for trades recorded after the strategy-attribution update; legacy trades remain unattributed.',
+      'Daily equity snapshots are account-level and must not be used to assign performance to individual strategies.',
       'This report is diagnostic evidence only and cannot satisfy the strategy promotion gate.',
     ],
   };

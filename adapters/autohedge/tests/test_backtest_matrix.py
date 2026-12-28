@@ -6,11 +6,12 @@ from adapters.autohedge.backtest_matrix import run_matrix
 
 
 class BacktestMatrixTests(unittest.TestCase):
+    @patch("adapters.autohedge.backtest_matrix.run_cost_sensitivity")
     @patch("adapters.autohedge.backtest_matrix.run_walk_forward")
     @patch("adapters.autohedge.backtest_matrix.fetch_binance_spot_history")
     @patch("adapters.autohedge.backtest_matrix.generate_ema_trend_signals")
     @patch("adapters.autohedge.backtest_matrix.run_backtest")
-    def test_runs_each_market_and_preserves_period_aligned_metrics(self, backtest, signals, fetch, walk_forward):
+    def test_runs_each_market_and_preserves_period_aligned_metrics(self, backtest, signals, fetch, walk_forward, cost_sensitivity):
         bars = [
             SimpleNamespace(open_time=i * 60_000, open=100.0 + i, close=101.0 + i)
             for i in range(10)
@@ -18,6 +19,7 @@ class BacktestMatrixTests(unittest.TestCase):
         fetch.return_value = bars
         signals.return_value = ["HOLD"] * 10
         walk_forward.return_value = {"status": "success", "folds_completed": 5}
+        cost_sensitivity.return_value = {"scenarios": [{"name": "baseline"}, {"name": "moderate"}, {"name": "stress"}]}
         backtest.return_value = {
             "metrics": {"net_return_percent": 1.0, "max_drawdown_percent": 2.0, "trade_count": 3},
             "out_of_sample": {"net_return_percent": 0.5, "max_drawdown_percent": 1.0, "trade_count": 1},
@@ -30,6 +32,8 @@ class BacktestMatrixTests(unittest.TestCase):
         self.assertEqual(len(result["oos_ranking"]), 4)
         self.assertEqual(fetch.call_count, 4)
         self.assertEqual(walk_forward.call_count, 4)
+        self.assertEqual(cost_sensitivity.call_count, 4)
+        self.assertEqual(len(result["results"][0]["walk_forward_cost_sensitivity"]["scenarios"]), 3)
         self.assertEqual(result["results"][0]["walk_forward"]["folds_completed"], 5)
         self.assertEqual(signals.call_count, 8)
         self.assertEqual(signals.call_args_list[1].kwargs, {"start_index": 7})

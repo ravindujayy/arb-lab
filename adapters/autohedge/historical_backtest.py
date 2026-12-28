@@ -107,6 +107,73 @@ def _metrics(
     }
 
 
+def fetch_binance_spot_bars(
+    symbol: str,
+    interval: str = "1h",
+    limit: int = 1000,
+    timeout_seconds: float = 15.0,
+) -> list[Bar]:
+    """Fetch completed historical Binance Spot candles using the public API."""
+    import time
+    import httpx
+
+    symbol = symbol.upper().strip()
+    allowed_intervals = {
+        "1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h",
+        "8h", "12h", "1d", "3d", "1w", "1M",
+    }
+    if not symbol.isalnum() or not symbol.endswith("USDT"):
+        raise BacktestError("Only alphanumeric USDT symbols are supported")
+    if interval not in allowed_intervals:
+        raise BacktestError("Unsupported Binance kline interval")
+    if not 3 <= limit <= 1000:
+        raise BacktestError("limit must be between 3 and 1000")
+
+    base_url = "https://api.binance.com"
+    try:
+        with httpx.Client(timeout=timeout_seconds) as client:
+            info = client.get(
+                f"{base_url}/api/v3/exchangeInfo",
+                params={"symbol": symbol},
+            )
+            info.raise_for_status()
+            metadata = info.json().get("symbols", [])
+            if not metadata:
+                raise BacktestError(f"{symbol} is not listed on Binance Spot")
+            market = metadata[0]
+            if (
+                market.get("status") != "TRADING"
+                or market.get("quoteAsset") != "USDT"
+                or not market.get("isSpotTradingAllowed", False)
+            ):
+                raise BacktestError(f"{symbol} is not an active Binance Spot USDT pair")
+            response = client.get(
+                f"{base_url}/api/v3/klines",
+                params={"symbol": symbol, "interval": interval, "limit": limit},
+            )
+            response.raise_for_status()
+            rows = response.json()
+    except httpx.HTTPError as exc:
+        raise BacktestError(f"Binance historical data request failed: {exc}") from exc
+
+    now_ms = int(time.time() * 1000)
+    completed = []
+    for row in rows:
+        if len(row) < 7:
+            raise BacktestError("Malformed Binance kline row")
+        if int(row[6]) >= now_ms:
+            continue
+        completed.append({
+            "open_time": int(row[0]),
+            "open": row[1],
+            "high": row[2],
+            "low": row[3],
+            "close": row[4],
+            "volume": row[5],
+        })
+    return normalize_bars(completed)
+
+
 def run_backtest(
     rows: Sequence[dict[str, Any] | Bar],
     signals: Sequence[str],

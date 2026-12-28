@@ -117,8 +117,10 @@ export function auditMarketDataIntegrity(
     if (!candle.closed || candle.closeTime > nowMs) openCandleCount++;
   }
 
-  const ageMs = lastCloseTime === null ? null : Math.max(0, nowMs - lastCloseTime);
-  const stale = lastCloseTime === null || ageMs! > intervalMs * rules.maxAgeIntervals;
+  const candleAgeMs = lastCloseTime === null ? Number.POSITIVE_INFINITY : Math.max(0, nowMs - lastCloseTime);
+  const fetchAgeMs = Math.max(0, nowMs - fetchedAtMs);
+  const ageMs = Number.isFinite(candleAgeMs) ? Math.max(candleAgeMs, fetchAgeMs) : null;
+  const stale = lastCloseTime === null || candleAgeMs > intervalMs * rules.maxAgeIntervals || fetchAgeMs > intervalMs * rules.maxAgeIntervals;
   if (malformedCount) rejectionReasons.push(`Malformed candle rows: ${malformedCount}.`);
   if (duplicateCount) rejectionReasons.push(`Duplicate candle timestamps: ${duplicateCount}.`);
   if (outOfOrderCount) rejectionReasons.push(`Out-of-order candle timestamps: ${outOfOrderCount}.`);

@@ -68,7 +68,7 @@ export interface PaperSourceEvidence {
   slippageRecorded: false;
   fundingRecorded: false;
   exchangeFillsVerified: false;
-  strategyIdentityVerified: false;
+  strategyIdentityVerified: boolean;
   sharpeRatio: null;
   eligibleForHumanReview: false;
   rejectionReasons: string[];

@@ -14,8 +14,16 @@ A smaller smoke run:
 python -m adapters.autohedge.backtest_matrix --symbols BTCUSDT,ETHUSDT --intervals 1h,4h --start-date 2024-01-01 --limit 500 --output data/smoke-matrix.json
 ```
 
-The `--limit` option is a per-market maximum total candle count, not the Binance page size. Use `--start-date YYYY-MM-DD` to choose another UTC starting point. The JSON report retains failed markets, per-market full-period and chronological holdout metrics, buy-and-hold comparison, fee/slippage assumptions and the exact requested configuration. A failed fetch is never converted into a zero return. Each pair/timeframe is a separate hypothetical portfolio starting with the configured initial cash. For the holdout, EMA/RSI indicators retain their prior-candle warm-up, but the strategy's in-position state is reset at the chronological boundary; this prevents a pre-holdout position from being mistaken for an open position in the independently initialized holdout portfolio.
+The `--limit` option is a per-market maximum total candle count, not the Binance page size. Use `--start-date YYYY-MM-DD` to choose another UTC starting point. The version 2 JSON report retains failed markets, full-period metrics, separate in-sample and out-of-sample metrics, period-matched buy-and-hold comparisons, fee/slippage assumptions and the exact requested configuration. A failed fetch is never converted into a zero return. Each pair/timeframe is a separate hypothetical portfolio starting with the configured initial cash.
 
-The ranking is descriptive only and sorted by holdout net return, then full-period drawdown. It is not a strategy-selection guarantee; compare trade counts, drawdown, profit factor, and buy-and-hold as well. The EMA/RSI parameters are fixed and not optimized on the holdout.
+## Evaluation methodology
 
-This runner uses only public market data. It does not access an account, wallet, private key, or order endpoint. It does not change AutoHedge's Director-to-Execution-Agent handoff or order-generation flow.
+The chronological split is 70% in-sample and 30% out-of-sample. Each segment starts with independent configured capital. The report records each segment's actual first and last candle. Buy-and-hold is calculated separately over exactly the same candles as its corresponding strategy segment, with the same fee and slippage assumptions; do not compare a holdout strategy return against a full-history benchmark.
+
+For the out-of-sample segment, EMA/RSI indicators retain prior-candle warm-up, but the strategy's in-position state is reset at the chronological boundary. This prevents a pre-holdout position from being mistaken for an open position in the independently initialized holdout portfolio. The ranking is descriptive only and sorted by out-of-sample net return, then lower out-of-sample maximum drawdown. It also reports the matching out-of-sample buy-and-hold return and trade count.
+
+The EMA/RSI parameters are fixed and not optimized on the holdout. A chronological holdout is not proof of future performance. Review trade count, win rate, profit factor, drawdown, costs and benchmark results together; do not select a strategy from return ranking alone.
+
+## Safety and limitations
+
+This runner uses only public market data. It does not access an account, wallet, private key, or order endpoint. Fees and slippage are estimates; spread, market impact, latency, partial fills, liquidity and taxes are not modeled. It does not change AutoHedge's Director-to-Execution-Agent handoff, the Execution-Agent, its prompt, or its order-generation flow.

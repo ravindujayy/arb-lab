@@ -52,7 +52,11 @@ def run_walk_forward(
     if initial_cash <= 0 or fee_rate < 0 or slippage_bps < 0:
         raise BacktestError("Invalid capital or cost assumptions")
 
-    generator = GENERATORS[strategy_name]
+    generator = {
+        "ema_trend": generate_ema_trend_signals,
+        "donchian_breakout": generate_donchian_breakout_signals,
+        "rsi_mean_reversion": generate_rsi_mean_reversion_signals,
+    }[strategy_name]
     first_test = max(200, int(len(bars) * float(initial_history_fraction)))
     remaining = len(bars) - first_test
     if remaining < folds * 3:

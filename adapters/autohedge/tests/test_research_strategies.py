@@ -3,6 +3,7 @@ import unittest
 from adapters.autohedge.research_strategies import (
     generate_donchian_breakout_signals,
     generate_rsi_mean_reversion_signals,
+    generate_macd_momentum_signals,
 )
 
 
@@ -35,6 +36,17 @@ class ResearchStrategyTests(unittest.TestCase):
         self.assertEqual(len(signals), len(bars))
         self.assertTrue(set(signals).issubset({"LONG", "FLAT", "HOLD"}))
         self.assertTrue(all(value == "HOLD" for value in signals[:199]))
+
+    def test_macd_candidate_has_valid_actions_and_warmup(self):
+        bars = make_bars(260)
+        signals = generate_macd_momentum_signals(bars)
+        self.assertEqual(len(signals), len(bars))
+        self.assertTrue(set(signals).issubset({"LONG", "FLAT", "HOLD"}))
+        self.assertTrue(all(value == "HOLD" for value in signals[:199]))
+
+    def test_macd_rejects_invalid_period_order(self):
+        with self.assertRaises(ValueError):
+            generate_macd_momentum_signals(make_bars(260), fast_period=26, slow_period=12)
 
     def test_rsi_candidate_rejects_invalid_thresholds(self):
         with self.assertRaises(ValueError):

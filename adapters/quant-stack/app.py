@@ -237,6 +237,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     equity_curve = []
     period_returns = []
     volatility_bucket_labels = []
+    trend_direction_labels = []
     completed_trades = []
     active_trade_return = 0.0
     trade_count = 0
@@ -276,6 +277,8 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         volatility_bucket_labels.append(volatility_bucket)
         reference_annualized_volatilities.append(reference_volatility)
         reference_trend_scores.append(reference_trend_score)
+        # Trend direction is descriptive, assigned from the prior-only trailing reference score.
+        trend_direction_labels.append("positive" if reference_trend_score > 0 else "negative" if reference_trend_score < 0 else "flat")
         # Regime diagnostics partition only this pre-decision trailing window.
         beta_cv, half_life_cv, regime_segments = _regime_stability_diagnostics(hist_a, hist_b)
         if regime_segments >= 2:
@@ -387,6 +390,18 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         position = 0
 
     returns_array = np.asarray(period_returns, dtype=float)
+    trend_direction_metrics = {}
+    for trend_name in ("positive", "negative", "flat"):
+        trend_returns = returns_array[np.asarray(trend_direction_labels) == trend_name]
+        if len(trend_returns):
+            trend_equity = float(np.prod(1.0 + trend_returns))
+            trend_direction_metrics[trend_name] = {
+                "bars": int(len(trend_returns)),
+                "compoundedNetReturnPct": (trend_equity - 1.0) * 100.0,
+                "meanNetReturnPctPerBar": float(np.mean(trend_returns) * 100.0),
+                "positiveNetBarsPct": float(np.mean(trend_returns > 0) * 100.0),
+            }
+
     volatility_bucket_metrics = {}
     for bucket_name in ("low", "medium", "high"):
         bucket_returns = returns_array[np.asarray(volatility_bucket_labels) == bucket_name]
@@ -461,6 +476,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "medianAbsoluteReferenceTrendScore": float(np.nanmedian(np.abs(reference_trend_scores))) if np.isfinite(reference_trend_scores).any() else None,
             "positiveReferenceTrendWindowsPct": float(np.mean(np.asarray(reference_trend_scores)[np.isfinite(reference_trend_scores)] > 0) * 100.0) if np.isfinite(reference_trend_scores).any() else None,
             "conditionalNetPerformanceByReferenceVolatility": volatility_bucket_metrics,
+        "conditionalNetPerformanceByReferenceTrendDirection": trend_direction_metrics,
             "endingEquityFromOne": final_equity,
         },
         "equityCurve": [float(x) for x in equity_curve[-500:]],

@@ -448,6 +448,15 @@ def test_pairs_backtest_reports_subwindow_regime_diagnostics():
             assert bucket["compoundedNetReturnPct"] is not None
             assert 0 <= bucket["positiveNetBarsPct"] <= 100
 
+    trend_buckets = metrics["conditionalNetPerformanceByReferenceTrendDirection"]
+    assert set(trend_buckets) == {"positive", "negative", "flat"}
+    assert sum(bucket["bars"] for bucket in trend_buckets.values()) == response.json()["barsEvaluated"]
+    for bucket in trend_buckets.values():
+        if bucket["bars"]:
+            assert bucket["compoundedNetReturnPct"] is not None
+            assert bucket["meanNetReturnPctPerBar"] is not None
+            assert 0 <= bucket["positiveNetBarsPct"] <= 100
+
 
 def test_pairs_backtest_rejects_invalid_pair_universe_boundaries():
     base_payload = {

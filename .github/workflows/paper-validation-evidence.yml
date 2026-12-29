@@ -17,8 +17,9 @@ on:
       - '.github/workflows/paper-validation-evidence.yml'
 
 concurrency:
-  group: paper-validation-evidence-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep push and pull-request validation independent for the same branch.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   paper-evidence:

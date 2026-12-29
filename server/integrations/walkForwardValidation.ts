@@ -124,6 +124,7 @@ export function validateWalkForward(
   const minFolds = policy.minFolds ?? 3;
   const minTradesPerFold = policy.minTradesPerFold ?? 10;
   const maxDrawdown = policy.maxDrawdownFraction ?? 0.10;
+  const requirePositiveEveryFold = policy.requirePositiveEveryFold ?? true;
   if (!Number.isInteger(minFolds) || minFolds < 1 ||
       !Number.isInteger(minTradesPerFold) || minTradesPerFold < 1 ||
       !finiteNonNegative(maxDrawdown) || maxDrawdown > 1) {
@@ -159,7 +160,7 @@ export function validateWalkForward(
     if (maxDrawdownFraction > maxDrawdown) {
       reasons.push(`Test drawdown exceeds policy: ${(maxDrawdownFraction * 100).toFixed(2)}% > ${(maxDrawdown * 100).toFixed(2)}%.`);
     }
-    if (policy.requirePositiveEveryFold === true && netReturnFraction <= 0) {
+    if (requirePositiveEveryFold && netReturnFraction <= 0) {
       reasons.push('Fold net return after stressed costs is not positive.');
     }
     return {

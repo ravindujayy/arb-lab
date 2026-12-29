@@ -14,7 +14,7 @@ export interface StrategyCandidateEvidence {
   netReturnFraction: number;
   maxDrawdownFraction: number;
   sharpeRatio: number;
-  profitFactor: number;
+  profitFactor?: number;
   costsIncluded: boolean;
   outOfSamplePassed: boolean;
   walkForwardPassed: boolean;

@@ -18,8 +18,9 @@ on:
       - '.github/workflows/execution-cost-stress.yml'
 
 concurrency:
-  group: execution-cost-stress-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep push and pull-request validation independent for the same branch.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   execution-cost-stress:

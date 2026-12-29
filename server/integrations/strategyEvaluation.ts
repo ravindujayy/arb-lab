@@ -71,6 +71,13 @@ export function evaluateStrategyCandidate(
 ): StrategyEvaluationResult {
   const rules = { ...DEFAULT_POLICY, ...policy };
   const reasons: string[] = [];
+  const invalidPolicy = !Number.isInteger(rules.minTrades) || rules.minTrades < 1 ||
+    !Number.isInteger(rules.minTestDays) || rules.minTestDays < 1 ||
+    !isFiniteNumber(rules.minNetReturnFraction) || rules.minNetReturnFraction < -1 ||
+    !isFiniteNumber(rules.maxDrawdownFraction) || rules.maxDrawdownFraction < 0 || rules.maxDrawdownFraction > 1 ||
+    !isFiniteNumber(rules.minSharpeRatio) ||
+    !isFiniteNumber(rules.minProfitFactor) || rules.minProfitFactor < 0;
+  if (invalidPolicy) reasons.push('Evaluation policy contains invalid thresholds.');
   const invalid = !input || !isNonEmptyString(input.candidateId) ||
     !isNonEmptyString(input.source) || !isNonEmptyString(input.strategyVersion) ||
     !Number.isInteger(input.tradeCount) || input.tradeCount < 0 ||

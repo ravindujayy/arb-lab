@@ -73,10 +73,12 @@ function verifiedWalkForward(report: WalkForwardReport, identity: CandidateIdent
       report.candidateId !== identity.candidateId || report.strategyVersion !== identity.strategyVersion ||
       !Number.isInteger(report.foldCount) || report.foldCount < 3 ||
       !Number.isInteger(report.totalTestTrades) || report.totalTestTrades < 1 ||
-      !Number.isFinite(report.totalTestDays) || report.totalTestDays !== identity.testDays ||
+      !Number.isFinite(report.totalTestDays) || report.totalTestDays <= 0 || report.totalTestDays !== identity.testDays ||
       !Array.isArray(report.foldResults) || report.foldResults.length !== report.foldCount ||
-      report.foldResults.some((fold) => fold.passed !== true || !Number.isInteger(fold.tradeCount) || fold.tradeCount < 1 ||
+      report.foldResults.some((fold) => fold.passed !== true || !Number.isFinite(fold.testDays) || fold.testDays <= 0 ||
+        !Number.isInteger(fold.tradeCount) || fold.tradeCount < 1 ||
         !Number.isFinite(fold.netReturnFraction) || !Number.isFinite(fold.maxDrawdownFraction)) ||
+      report.foldResults.reduce((sum, fold) => sum + fold.testDays, 0) !== report.totalTestDays ||
       report.foldResults.reduce((sum, fold) => sum + fold.tradeCount, 0) !== report.totalTestTrades ||
       !Number.isFinite(report.meanFoldNetReturnFraction) || report.meanFoldNetReturnFraction! <= 0) {
     throw new Error('A passing walk-forward report for the same candidate/version and test duration is required.');

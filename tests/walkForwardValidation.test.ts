@@ -68,3 +68,13 @@ test('rejects a negative mean return after stress costs', () => {
   assert.equal(report.eligibleForHumanReview, false);
   assert.match(report.rejectionReasons.join(' '), /Mean fold net return/);
 });
+
+test('defaults to requiring positive net return in every fold; policy may explicitly relax it', () => {
+  const trades = [...tradesForFold(0, -10), ...tradesForFold(1, 20), ...tradesForFold(2, 20)];
+  const strict = validateWalkForward(folds, trades, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' });
+  assert.ok((strict.meanFoldNetReturnFraction ?? 0) > 0);
+  assert.equal(strict.eligibleForHumanReview, false);
+  assert.match(strict.foldResults[0].rejectionReasons.join(' '), /Fold net return after stressed costs is not positive/);
+  const relaxed = validateWalkForward(folds, trades, assumptions, 10_000, { candidateId: 'wf-candidate', strategyVersion: 'v1' }, { requirePositiveEveryFold: false });
+  assert.equal(relaxed.eligibleForHumanReview, true);
+});

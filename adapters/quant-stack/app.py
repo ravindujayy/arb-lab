@@ -195,6 +195,23 @@ def _regime_stability_diagnostics(log_price_a: np.ndarray, log_price_b: np.ndarr
     return beta_cv, half_life_cv, len(beta_values)
 
 
+def _market_condition_diagnostics(log_price_reference: np.ndarray, periods_per_year: float) -> tuple[float, float]:
+    """Measure trailing reference-asset realized volatility and signed trend strength."""
+    values = np.asarray(log_price_reference, dtype=float)
+    if len(values) < 30 or not np.isfinite(values).all() or periods_per_year <= 0:
+        return float("nan"), float("nan")
+    returns = np.diff(values)
+    if len(returns) < 2:
+        return float("nan"), float("nan")
+    sigma = float(np.std(returns, ddof=1))
+    if not np.isfinite(sigma) or sigma <= 1e-12:
+        return float("nan"), float("nan")
+    annualized_volatility = sigma * np.sqrt(periods_per_year)
+    # Standardized cumulative log return: signed, dimensionless trend proxy.
+    trend_score = float(np.sum(returns) / (sigma * np.sqrt(len(returns))))
+    return float(annualized_volatility), trend_score
+
+
 def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     if req.asset_a == req.asset_b:
         raise ValueError("Pair assets must be different")
@@ -232,6 +249,8 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     regime_beta_cvs = []
     regime_half_life_cvs = []
     regime_diagnostic_windows = 0
+    reference_annualized_volatilities = []
+    reference_trend_scores = []
     cointegration_qualified_bars = 0
     cointegration_rejected_bars = 0
     # Bonferroni adjustment across the caller-declared candidate-pair universe.
@@ -242,6 +261,10 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         # Fit hedge ratio using bars strictly before the decision bar.
         hist_a = a[i - req.lookback:i]
         hist_b = b[i - req.lookback:i]
+        # Market-condition proxies are computed strictly from the trailing reference series.
+        reference_volatility, reference_trend_score = _market_condition_diagnostics(hist_b, periods_per_year)
+        reference_annualized_volatilities.append(reference_volatility)
+        reference_trend_scores.append(reference_trend_score)
         # Regime diagnostics partition only this pre-decision trailing window.
         beta_cv, half_life_cv, regime_segments = _regime_stability_diagnostics(hist_a, hist_b)
         if regime_segments >= 2:
@@ -405,6 +428,11 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "regimeDiagnosticWindows": regime_diagnostic_windows,
             "medianSubwindowHedgeRatioCV": float(np.nanmedian(regime_beta_cvs)) if np.isfinite(regime_beta_cvs).any() else None,
             "medianSubwindowHalfLifeCV": float(np.nanmedian(regime_half_life_cvs)) if np.isfinite(regime_half_life_cvs).any() else None,
+            "marketConditionWindows": int(np.isfinite(reference_annualized_volatilities).sum()),
+            "medianReferenceAnnualizedVolatility": float(np.nanmedian(reference_annualized_volatilities)) if np.isfinite(reference_annualized_volatilities).any() else None,
+            "p90ReferenceAnnualizedVolatility": float(np.nanpercentile(reference_annualized_volatilities, 90)) if np.isfinite(reference_annualized_volatilities).any() else None,
+            "medianAbsoluteReferenceTrendScore": float(np.nanmedian(np.abs(reference_trend_scores))) if np.isfinite(reference_trend_scores).any() else None,
+            "positiveReferenceTrendWindowsPct": float(np.mean(np.asarray(reference_trend_scores)[np.isfinite(reference_trend_scores)] > 0) * 100.0) if np.isfinite(reference_trend_scores).any() else None,
             "endingEquityFromOne": final_equity,
         },
         "equityCurve": [float(x) for x in equity_curve[-500:]],

@@ -278,7 +278,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         reference_annualized_volatilities.append(reference_volatility)
         reference_trend_scores.append(reference_trend_score)
         # Trend direction is descriptive, assigned from the prior-only trailing reference score.
-        trend_direction_labels.append("positive" if reference_trend_score > 0 else "negative" if reference_trend_score < 0 else "flat")
+        trend_direction_labels.append("positive" if reference_trend_score > 0 else "negative" if reference_trend_score < 0 else "neutralOrUnavailable")
         # Regime diagnostics partition only this pre-decision trailing window.
         beta_cv, half_life_cv, regime_segments = _regime_stability_diagnostics(hist_a, hist_b)
         if regime_segments >= 2:
@@ -391,7 +391,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
 
     returns_array = np.asarray(period_returns, dtype=float)
     trend_direction_metrics = {}
-    for trend_name in ("positive", "negative", "flat"):
+    for trend_name in ("positive", "negative", "neutralOrUnavailable"):
         trend_returns = returns_array[np.asarray(trend_direction_labels) == trend_name]
         if len(trend_returns):
             trend_equity = float(np.prod(1.0 + trend_returns))

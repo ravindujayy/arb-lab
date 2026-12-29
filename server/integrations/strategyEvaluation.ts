@@ -70,6 +70,7 @@ export function evaluateStrategyCandidate(
   policy: StrategyEvaluationPolicy = {},
 ): StrategyEvaluationResult {
   const rules = { ...DEFAULT_POLICY, ...policy };
+  const profitFactor = input?.profitFactor;
   const reasons: string[] = [];
   const invalidPolicy = !Number.isInteger(rules.minTrades) || rules.minTrades < 1 ||
     !Number.isInteger(rules.minTestDays) || rules.minTestDays < 1 ||
@@ -85,7 +86,7 @@ export function evaluateStrategyCandidate(
     !isFiniteNumber(input.netReturnFraction) || input.netReturnFraction < -1 ||
     !isFiniteNumber(input.maxDrawdownFraction) || input.maxDrawdownFraction < 0 || input.maxDrawdownFraction > 1 ||
     !isFiniteNumber(input.sharpeRatio) ||
-    (!isFiniteNumber(input.profitFactor) || input.profitFactor < 0);
+    (!isFiniteNumber(profitFactor) || profitFactor < 0);
 
   if (invalid) {
     return {
@@ -104,10 +105,10 @@ export function evaluateStrategyCandidate(
   if (input.netReturnFraction <= rules.minNetReturnFraction) reasons.push('Net return does not exceed the required threshold after costs.');
   if (input.maxDrawdownFraction > rules.maxDrawdownFraction) reasons.push(`Maximum drawdown exceeds policy: ${(input.maxDrawdownFraction * 100).toFixed(2)}% > ${(rules.maxDrawdownFraction * 100).toFixed(2)}%.`);
   if (input.sharpeRatio < rules.minSharpeRatio) reasons.push(`Sharpe ratio is below policy: ${input.sharpeRatio} < ${rules.minSharpeRatio}.`);
-  if (!isFiniteNumber(input.profitFactor)) {
+  if (!isFiniteNumber(profitFactor)) {
     reasons.push('Profit factor evidence is missing or invalid.');
-  } else if (input.profitFactor < rules.minProfitFactor) {
-    reasons.push(`Profit factor is below policy: ${input.profitFactor} < ${rules.minProfitFactor}.`);
+  } else if (profitFactor < rules.minProfitFactor) {
+    reasons.push(`Profit factor is below policy: ${profitFactor} < ${rules.minProfitFactor}.`);
   }
 
   if (input.costsIncluded !== true) reasons.push('Trading costs are not evidenced as included.');
@@ -136,7 +137,7 @@ export function evaluateStrategyCandidate(
       netReturnFraction: input.netReturnFraction,
       maxDrawdownFraction: input.maxDrawdownFraction,
       sharpeRatio: input.sharpeRatio,
-      profitFactor: input.profitFactor,
+      profitFactor,
     },
   };
 }

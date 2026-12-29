@@ -81,6 +81,14 @@ test('return and drawdown use fraction units, so percentage-point inputs fail va
   assert.equal(result.normalizedMetrics, null);
 });
 
+test('invalid evaluation policy thresholds fail closed', () => {
+  const result = evaluateStrategyCandidate(evidence(), { maxDrawdownFraction: 1.5 });
+  assert.equal(result.eligibleForHumanReview, false);
+  assert.equal(result.executionAllowed, false);
+  assert.equal(result.score, null);
+  assert.match(result.rejectionReasons.join(' '), /invalid thresholds/i);
+});
+
 test('rejects candidates with unverified cost, lookahead, candle, or stress evidence', () => {
   const result = evaluateStrategyCandidate(evidence({
     costsIncluded: false,

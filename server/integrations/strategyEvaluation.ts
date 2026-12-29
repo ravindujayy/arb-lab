@@ -104,7 +104,11 @@ export function evaluateStrategyCandidate(
   if (input.netReturnFraction <= rules.minNetReturnFraction) reasons.push('Net return does not exceed the required threshold after costs.');
   if (input.maxDrawdownFraction > rules.maxDrawdownFraction) reasons.push(`Maximum drawdown exceeds policy: ${(input.maxDrawdownFraction * 100).toFixed(2)}% > ${(rules.maxDrawdownFraction * 100).toFixed(2)}%.`);
   if (input.sharpeRatio < rules.minSharpeRatio) reasons.push(`Sharpe ratio is below policy: ${input.sharpeRatio} < ${rules.minSharpeRatio}.`);
-  if (input.profitFactor < rules.minProfitFactor) reasons.push(`Profit factor is below policy: ${input.profitFactor} < ${rules.minProfitFactor}.`);
+  if (!isFiniteNumber(input.profitFactor)) {
+    reasons.push('Profit factor evidence is missing or invalid.');
+  } else if (input.profitFactor < rules.minProfitFactor) {
+    reasons.push(`Profit factor is below policy: ${input.profitFactor} < ${rules.minProfitFactor}.`);
+  }
 
   if (input.costsIncluded !== true) reasons.push('Trading costs are not evidenced as included.');
   if (input.outOfSamplePassed !== true) reasons.push('Out-of-sample validation is missing or failed.');

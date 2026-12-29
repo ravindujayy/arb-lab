@@ -68,11 +68,13 @@ test('low profit factor is rejected when the source provides it', () => {
   assert.match(result.rejectionReasons.join(' '), /Profit factor/);
 });
 
-test('profit factor remains optional for engines that do not report it', () => {
+test('missing profit factor fails closed because the policy requires it', () => {
   const { profitFactor: _notProvided, ...withoutProfitFactor } = evidence();
-  const result = evaluateStrategyCandidate(withoutProfitFactor);
-  assert.equal(result.eligibleForHumanReview, true);
-  assert.equal(result.normalizedMetrics?.profitFactor, undefined);
+  const result = evaluateStrategyCandidate(withoutProfitFactor as StrategyCandidateEvidence);
+  assert.equal(result.eligibleForHumanReview, false);
+  assert.equal(result.executionAllowed, false);
+  assert.equal(result.score, null);
+  assert.equal(result.normalizedMetrics, null);
 });
 
 test('return and drawdown use fraction units, so percentage-point inputs fail validation', () => {

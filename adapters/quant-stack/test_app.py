@@ -447,3 +447,19 @@ def test_pairs_backtest_reports_subwindow_regime_diagnostics():
         if bucket["bars"]:
             assert bucket["compoundedNetReturnPct"] is not None
             assert 0 <= bucket["positiveNetBarsPct"] <= 100
+
+
+def test_pairs_backtest_rejects_invalid_pair_universe_boundaries():
+    base_payload = {
+        "asset_a": "ETH/USDT",
+        "asset_b": "BTC/USDT",
+        "prices_a": [100.0] * 120,
+        "prices_b": [80.0] * 120,
+    }
+    # Bounds are inclusive at 1 and 1000; malformed values fail schema validation.
+    for invalid_size in (0, 1001, 1.5):
+        response = client.post(
+            "/v1/strategies/pairs-backtest",
+            json={**base_payload, "pair_universe_size": invalid_size},
+        )
+        assert response.status_code == 422, f"pair_universe_size={invalid_size} should be rejected"

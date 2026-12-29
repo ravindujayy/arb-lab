@@ -406,17 +406,6 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
                 "bars": 0, "compoundedNetReturnPct": None,
                 "meanNetReturnPctPerBar": None, "positiveNetBarsPct": None,
             }
-    for trend_name in ("positive", "negative", "flat"):
-        trend_returns = returns_array[np.asarray(trend_direction_labels) == trend_name]
-        if len(trend_returns):
-            trend_equity = float(np.prod(1.0 + trend_returns))
-            trend_direction_metrics[trend_name] = {
-                "bars": int(len(trend_returns)),
-                "compoundedNetReturnPct": (trend_equity - 1.0) * 100.0,
-                "meanNetReturnPctPerBar": float(np.mean(trend_returns) * 100.0),
-                "positiveNetBarsPct": float(np.mean(trend_returns > 0) * 100.0),
-            }
-
     volatility_bucket_metrics = {}
     for bucket_name in ("low", "medium", "high"):
         bucket_returns = returns_array[np.asarray(volatility_bucket_labels) == bucket_name]

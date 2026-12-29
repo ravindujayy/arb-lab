@@ -449,7 +449,7 @@ def test_pairs_backtest_reports_subwindow_regime_diagnostics():
             assert 0 <= bucket["positiveNetBarsPct"] <= 100
 
     trend_buckets = metrics["conditionalNetPerformanceByReferenceTrendDirection"]
-    assert set(trend_buckets) == {"positive", "negative", "flat"}
+    assert set(trend_buckets) == {"positive", "negative", "neutralOrUnavailable"}
     assert sum(bucket["bars"] for bucket in trend_buckets.values()) == response.json()["barsEvaluated"]
     for bucket in trend_buckets.values():
         if bucket["bars"]:

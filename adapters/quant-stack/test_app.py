@@ -396,6 +396,20 @@ def test_regime_diagnostics_detect_hedge_ratio_instability():
     assert unstable_cv > 0.15
 
 
+def test_market_condition_diagnostics_detects_trend_and_reports_volatility():
+    import numpy as np
+
+    rng = np.random.default_rng(20270102)
+    trending = np.arange(180, dtype=float) * 0.01 + rng.normal(0, 0.001, 180)
+    ranging = np.cumsum(rng.normal(0, 0.01, 180))
+    trend_vol, trend_score = quant_app._market_condition_diagnostics(trending, 365.0 * 24.0)
+    range_vol, range_score = quant_app._market_condition_diagnostics(ranging, 365.0 * 24.0)
+
+    assert np.isfinite(trend_vol) and trend_vol > 0
+    assert np.isfinite(range_vol) and range_vol > 0
+    assert abs(trend_score) > abs(range_score)
+
+
 def test_pairs_backtest_reports_subwindow_regime_diagnostics():
     import numpy as np
 
@@ -421,3 +435,8 @@ def test_pairs_backtest_reports_subwindow_regime_diagnostics():
     assert metrics["regimeDiagnosticWindows"] > 0
     assert metrics["medianSubwindowHedgeRatioCV"] is not None
     assert "medianSubwindowHalfLifeCV" in metrics
+    assert metrics["marketConditionWindows"] > 0
+    assert metrics["medianReferenceAnnualizedVolatility"] > 0
+    assert metrics["p90ReferenceAnnualizedVolatility"] >= metrics["medianReferenceAnnualizedVolatility"]
+    assert metrics["medianAbsoluteReferenceTrendScore"] >= 0
+    assert 0 <= metrics["positiveReferenceTrendWindowsPct"] <= 100

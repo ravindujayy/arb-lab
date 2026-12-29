@@ -38,3 +38,11 @@ jobs:
       - name: Run adapter contract tests
         working-directory: adapters/quant-stack
         run: pytest -q
+      - name: Validate private Docker Compose configuration
+        working-directory: adapters/quant-stack
+        env:
+          QUANT_STACK_API_KEY: ci-only-not-a-secret
+        run: docker compose config --quiet
+      - name: Build deployment image without publishing
+        working-directory: adapters/quant-stack
+        run: docker build --pull --tag arb-lab-quant-stack:ci .

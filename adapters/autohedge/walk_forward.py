@@ -7,7 +7,8 @@ from typing import Sequence, Callable
 from .ema_trend_strategy import generate_ema_trend_signals
 from .research_strategies import (
     STRATEGIES, generate_donchian_breakout_signals,
-    generate_rsi_mean_reversion_signals,
+    generate_rsi_mean_reversion_signals, generate_macd_momentum_signals,
+    generate_bollinger_breakout_signals,
 )
 from .historical_backtest import BacktestError, Bar, normalize_bars, run_backtest
 
@@ -16,6 +17,8 @@ GENERATORS: dict[str, Callable] = {
     "ema_trend": generate_ema_trend_signals,
     "donchian_breakout": generate_donchian_breakout_signals,
     "rsi_mean_reversion": generate_rsi_mean_reversion_signals,
+    "macd_momentum": generate_macd_momentum_signals,
+    "bollinger_breakout": generate_bollinger_breakout_signals,
 }
 
 
@@ -56,6 +59,8 @@ def run_walk_forward(
         "ema_trend": generate_ema_trend_signals,
         "donchian_breakout": generate_donchian_breakout_signals,
         "rsi_mean_reversion": generate_rsi_mean_reversion_signals,
+        "macd_momentum": generate_macd_momentum_signals,
+        "bollinger_breakout": generate_bollinger_breakout_signals,
     }
     generator = generators[strategy_name]
     first_test = max(200, int(len(bars) * float(initial_history_fraction)))

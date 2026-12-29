@@ -1,3 +1,4 @@
+import { auditMarketDataIntegrity } from '../integrations/marketDataIntegrity.ts';
 import type {
   DataValidationReport,
   ExchangeSource,
@@ -309,7 +310,24 @@ export async function fetchMarketKlines(
   for (const attempt of attempts) {
     try {
       const raw = await attempt.fn();
-      const { candles, validation } = validateCandles(raw, interval, nowMs);
+      const fetchedAtMs = Date.now();
+      const formingCandles = raw.filter((c) => !c.closed || c.closeTime > fetchedAtMs);
+      const trailingFormingCandle = raw[raw.length - 1];
+      if (formingCandles.some((c) => c !== trailingFormingCandle)) {
+        errors.push(`${attempt.source}: an unfinished candle appeared before the latest row.`);
+        continue;
+      }
+      // Exchanges commonly include the currently forming final bar; exclude it rather than
+      // rejecting an otherwise valid completed-candle history.
+      const completedRaw = raw.filter((c) => c.closed && c.closeTime <= fetchedAtMs);
+      const integrity = auditMarketDataIntegrity(completedRaw, interval, fetchedAtMs, fetchedAtMs, {
+        requireFresh: true, requireClosed: true, requireContiguous: true,
+      });
+      if (!integrity.accepted) {
+        errors.push(`${attempt.source}: market-data integrity rejected: ${integrity.rejectionReasons.join(' ')}`);
+        continue;
+      }
+      const { candles, validation } = validateCandles(completedRaw, interval, fetchedAtMs);
       if (candles.length < 20) {
         errors.push(`${attempt.source}: only ${candles.length} valid candles`);
         continue;

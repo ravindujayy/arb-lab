@@ -20,7 +20,7 @@ import type {
 import { buildIndicatorSeries, computeATR } from '../indicators.ts';
 import { fetchMarketKlines, fetchMarketTicker, INTERVAL_MS, normalizeSymbol } from '../marketData.ts';
 import { computeRoundTripCostPct } from './costGate.ts';
-import { cloneConfig, createDefaultAdaptiveConfig } from './defaults.ts';
+import { cloneConfig, createDefaultAdaptiveConfig, sanitizeAdaptiveRiskConfig } from './defaults.ts';
 import { AdaptiveDiscoveryManager } from './discovery.ts';
 import {
   buildAdaptiveRegimeBreakdown,
@@ -34,6 +34,19 @@ import { evaluateAllSpecialists } from './specialists.ts';
 import { runAdaptiveValidation, runMultiAssetResearch } from './validator.ts';
 
 const STATE_FILE = path.resolve(process.cwd(), 'data', 'adaptive-ai-state.json');
+
+export function shouldPauseOnTotalDataFailure(monitoredSymbolCount: number, failedSymbolCount: number): boolean {
+  return Number.isInteger(monitoredSymbolCount) && monitoredSymbolCount > 0 &&
+    Number.isInteger(failedSymbolCount) && failedSymbolCount >= monitoredSymbolCount;
+}
+
+export function hasExecutedAdaptiveIntent(
+  key: string,
+  executedKeys: readonly string[],
+  openPositions: readonly { idempotencyKey?: string }[],
+): boolean {
+  return executedKeys.includes(key) || openPositions.some((position) => position.idempotencyKey === key);
+}
 
 interface PersistedAdaptiveState {
   startingCapitalUsd: number;
@@ -128,7 +141,11 @@ export class AdaptiveAiStore {
           ...base,
           ...parsed,
           activeConfig: parsed.activeConfig
-            ? { ...base.activeConfig, ...parsed.activeConfig }
+            ? {
+                ...base.activeConfig,
+                ...parsed.activeConfig,
+                risk: sanitizeAdaptiveRiskConfig(parsed.activeConfig.risk, base.activeConfig.risk),
+              }
             : base.activeConfig,
           configVersions:
             Array.isArray(parsed.configVersions) && parsed.configVersions.length > 0
@@ -147,7 +164,7 @@ export class AdaptiveAiStore {
             ? parsed.evaluatedCandleKeys.slice(-500)
             : [],
           executedIdempotencyKeys: Array.isArray(parsed.executedIdempotencyKeys)
-            ? parsed.executedIdempotencyKeys.slice(-1000)
+            ? parsed.executedIdempotencyKeys.filter((key): key is string => typeof key === 'string' && key.length > 0)
             : [],
           adaptationEvents: Array.isArray(parsed.adaptationEvents) ? parsed.adaptationEvents : [],
           events: Array.isArray(parsed.events) ? parsed.events : [],
@@ -161,7 +178,7 @@ export class AdaptiveAiStore {
     return fresh;
   }
 
-  private saveState(target: PersistedAdaptiveState = this.state): void {
+  private saveState(target: PersistedAdaptiveState = this.state): boolean {
     try {
       const dir = path.dirname(this.stateFilePath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -169,8 +186,10 @@ export class AdaptiveAiStore {
       const tmp = `${this.stateFilePath}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(target, null, 2), 'utf8');
       fs.renameSync(tmp, this.stateFilePath);
+      return true;
     } catch (err) {
       console.error('Failed to persist adaptive AI state:', err);
+      return false;
     }
   }
 
@@ -320,7 +339,7 @@ export class AdaptiveAiStore {
     const prev = this.state.activeConfig;
     const next = cloneConfig(cfg);
     // NEVER allow online adaptation or candidate import to silently loosen hard risk limits
-    next.risk = cloneConfig(prev).risk;
+    next.risk = sanitizeAdaptiveRiskConfig(prev.risk, createDefaultAdaptiveConfig().risk);
     next.version = prev.version + 1;
     next.createdAt = new Date().toISOString();
     this.state.activeConfig = next;
@@ -335,6 +354,7 @@ export class AdaptiveAiStore {
     const found = this.state.configVersions.find((v) => v.version === version);
     if (!found) throw new Error(`Config version v${version} not found.`);
     const restored = cloneConfig(found);
+    restored.risk = sanitizeAdaptiveRiskConfig(restored.risk, this.state.activeConfig.risk);
     restored.version = this.state.activeConfig.version + 1;
     restored.createdAt = new Date().toISOString();
     this.state.activeConfig = restored;
@@ -514,8 +534,8 @@ export class AdaptiveAiStore {
     if (decision.finalSignal === 'FLAT' || !decision.selectedSpecialist) return null;
 
     const idempotencyKey = `${symbol}:${interval}:${barCloseTime}:${decision.finalSignal}`;
-    if (this.state.executedIdempotencyKeys.includes(idempotencyKey)) {
-      return null; // Duplicate order prevented deterministically
+    if (hasExecutedAdaptiveIntent(idempotencyKey, this.state.executedIdempotencyKeys, this.state.positions)) {
+      return null; // Duplicate paper intent prevented, including an already-open position.
     }
 
     const risk = this.state.activeConfig.risk;
@@ -600,12 +620,16 @@ export class AdaptiveAiStore {
 
     this.state.positions.unshift(pos);
     this.state.executedIdempotencyKeys.push(idempotencyKey);
-    if (this.state.executedIdempotencyKeys.length > 1000) {
-      this.state.executedIdempotencyKeys = this.state.executedIdempotencyKeys.slice(-1000);
+    // Never report a paper entry as successful unless its idempotency key and position
+    // have been persisted. Roll back the in-memory mutation on a persistence failure.
+    if (!this.saveState()) {
+      this.state.positions = this.state.positions.filter((position) => position.id !== pos.id);
+      this.state.executedIdempotencyKeys = this.state.executedIdempotencyKeys.filter((key) => key !== idempotencyKey);
+      return null;
     }
     this.logEvent(
       'ORDER_OPENED',
-      `Opened ${side} ${symbol} $${notionalUsd.toFixed(0)} via ${decision.selectedSpecialist} (${decision.regime.regime}, edge +${decision.costGate.expectedEdgeAfterCostsPct.toFixed(2)}%).`,
+      `Opened ${side} ${symbol} ${notionalUsd.toFixed(0)} via ${decision.selectedSpecialist} (${decision.regime.regime}, edge +${decision.costGate.expectedEdgeAfterCostsPct.toFixed(2)}%).`,
       symbol
     );
     this.saveState();
@@ -780,10 +804,20 @@ export class AdaptiveAiStore {
       this.state.runtime.lastTickAt = Date.now();
       this.state.runtime.cyclesCompleted += 1;
       this.state.runtime.lastError = evalErrors.length > 0 ? evalErrors[0] : null;
-      this.state.runtime.lastTickStatus =
-        actions.length > 0
-          ? actions[0]
-          : `Evaluated ${evaluated} assets (${interval}) — regimes & signals updated (PAPER mode).`;
+
+      // Fail closed on a total market-data/ticker outage for the entire monitored universe.
+      // Partial failures remain visible in lastError and are retried next cycle.
+      if (shouldPauseOnTotalDataFailure(this.state.runtime.symbols.length, evalErrors.length)) {
+        this.state.runtime.emergencyPaused = true;
+        this.state.runtime.pauseReason = `Market data unavailable for all ${this.state.runtime.symbols.length} monitored symbols; entries paused pending manual recovery. First error: ${evalErrors[0]}`;
+        this.logEvent('CIRCUIT_BREAKER', this.state.runtime.pauseReason);
+        this.state.runtime.lastTickStatus = `Paused: ${this.state.runtime.pauseReason}`;
+      } else {
+        this.state.runtime.lastTickStatus =
+          actions.length > 0
+            ? actions[0]
+            : `Evaluated ${evaluated} assets (${interval}) — regimes & signals updated (PAPER mode).`;
+      }
       this.saveState();
       return { status: this.state.runtime.lastTickStatus, evaluated, actions };
     } finally {

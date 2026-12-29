@@ -1,0 +1,29 @@
+name: Validate Howtrader Statistics Adapter
+
+on:
+  pull_request:
+    paths:
+      - "adapters/howtrader/**"
+      - ".github/workflows/howtrader-adapter.yml"
+  push:
+    branches: [integration/nine-quant-repositories-paper]
+    paths:
+      - "adapters/howtrader/**"
+      - ".github/workflows/howtrader-adapter.yml"
+  workflow_dispatch:
+
+jobs:
+  howtrader-statistics-adapter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependency
+        run: python -m pip install pytest
+      - name: Compile adapter
+        run: python -m compileall -q adapters/howtrader
+      - name: Run adapter tests
+        working-directory: adapters/howtrader
+        run: pytest -q

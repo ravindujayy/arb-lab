@@ -1,0 +1,48 @@
+name: Validate Quant Stack Adapter
+
+on:
+  pull_request:
+    branches:
+      - main
+      - integration/three-frameworks-paper
+    paths:
+      - 'adapters/quant-stack/**'
+      - '.github/workflows/quant-stack.yml'
+  push:
+    branches: [main, integration/nine-quant-repositories-paper]
+    paths:
+      - 'adapters/quant-stack/**'
+      - '.github/workflows/quant-stack.yml'
+  workflow_dispatch:
+
+concurrency:
+  # Keep push and pull-request validation runs independent; a new event must
+  # not cancel the other event's adapter test run for the same branch.
+  group: quant-stack-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  quant-stack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: adapters/quant-stack/requirements.txt
+      - name: Install adapter and test dependencies
+        run: python -m pip install -r adapters/quant-stack/requirements.txt
+      - name: Compile adapter
+        run: python -m compileall -q adapters/quant-stack
+      - name: Run adapter contract tests
+        working-directory: adapters/quant-stack
+        run: pytest -q
+      - name: Validate private Docker Compose configuration
+        working-directory: adapters/quant-stack
+        env:
+          QUANT_STACK_API_KEY: ci-only-not-a-secret
+        run: docker compose config --quiet
+      - name: Build deployment image without publishing
+        working-directory: adapters/quant-stack
+        run: docker build --pull --tag arb-lab-quant-stack:ci .

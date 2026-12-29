@@ -1,0 +1,26 @@
+name: Market Data Integrity
+on:
+  push:
+    branches: [integration/nine-quant-repositories-paper]
+    paths:
+      - 'server/integrations/marketDataIntegrity.ts'
+      - 'server/ai/marketData.ts'
+      - 'tests/marketDataIntegrity.test.ts'
+      - '.github/workflows/market-data-integrity.yml'
+  pull_request:
+    branches: [main, integration/three-frameworks-paper]
+    paths:
+      - 'server/integrations/marketDataIntegrity.ts'
+      - 'tests/marketDataIntegrity.test.ts'
+      - '.github/workflows/market-data-integrity.yml'
+jobs:
+  integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --legacy-peer-deps
+      - run: npx tsx --test tests/marketDataIntegrity.test.ts
+      - run: npm run lint

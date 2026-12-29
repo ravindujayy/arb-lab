@@ -1,0 +1,34 @@
+name: Paper Validation Evidence
+
+on:
+  push:
+    branches:
+      - integration/nine-quant-repositories-paper
+    paths:
+      - 'server/integrations/paperValidationEvidence.ts'
+      - 'tests/paperValidationEvidence.test.ts'
+      - '.github/workflows/paper-validation-evidence.yml'
+  pull_request:
+    branches:
+      - integration/three-frameworks-paper
+    paths:
+      - 'server/integrations/paperValidationEvidence.ts'
+      - 'tests/paperValidationEvidence.test.ts'
+      - '.github/workflows/paper-validation-evidence.yml'
+
+concurrency:
+  # Keep push and pull-request validation independent for the same branch.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  paper-evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --legacy-peer-deps
+      - run: npx tsx --test tests/paperValidationEvidence.test.ts
+      - run: npm run lint

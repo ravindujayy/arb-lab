@@ -20,6 +20,10 @@ export interface FrameworkPaperPosition {
   stopLossPrice: number;
   openedAt: string;
   entryFeeUsd: number;
+  signalId?: string;
+  strategyId?: string;
+  strategyVersion?: string;
+  timeframe?: string;
 }
 
 export interface FrameworkPaperTrade {
@@ -34,6 +38,18 @@ export interface FrameworkPaperTrade {
   realizedPnlUsd: number;
   reason: 'SIGNAL' | 'STOP_LOSS';
   timestamp: string;
+  signalId?: string;
+  strategyId?: string;
+  strategyVersion?: string;
+  timeframe?: string;
+}
+
+export interface FrameworkPaperEquitySnapshot {
+  date: string;
+  timestamp: string;
+  equityUsd: number;
+  cashUsd: number;
+  openPositionCount: number;
 }
 
 interface PaperState {
@@ -43,6 +59,7 @@ interface PaperState {
   trades: FrameworkPaperTrade[];
   realizedPnlUsd: number;
   halted: boolean;
+  dailyEquitySnapshots: FrameworkPaperEquitySnapshot[];
   updatedAt: string;
 }
 
@@ -54,6 +71,7 @@ function emptyState(): PaperState {
     trades: [],
     realizedPnlUsd: 0,
     halted: false,
+    dailyEquitySnapshots: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -67,7 +85,7 @@ function readState(): PaperState {
       !Array.isArray(raw.trades) ||
       typeof raw.realizedPnlUsd !== 'number'
     ) return emptyState();
-    return { ...emptyState(), ...raw };
+    return { ...emptyState(), ...raw, dailyEquitySnapshots: Array.isArray(raw.dailyEquitySnapshots) ? raw.dailyEquitySnapshots : [] };
   } catch {
     return emptyState();
   }
@@ -116,7 +134,8 @@ export class FrameworkPaperStore {
       unrealizedPnlUsd: this.state.positions.reduce((sum, p) => sum + (p.currentPrice - p.entryPrice) * p.quantity, 0),
       halted: this.state.halted,
       openPositions: this.state.positions.map((p) => ({ ...p })),
-      trades: this.state.trades.slice(0, 500).map((t) => ({ ...t })),
+      trades: this.state.trades.slice(0, 2_000).map((t) => ({ ...t })),
+      dailyEquitySnapshots: this.state.dailyEquitySnapshots.map((point) => ({ ...point })),
       updatedAt: this.state.updatedAt,
       execution: 'SIMULATED_BINANCE_SPOT_PRICES_NO_ORDERS',
     };
@@ -166,11 +185,19 @@ export class FrameworkPaperStore {
       stopLossPrice,
       openedAt: new Date().toISOString(),
       entryFeeUsd: fee,
+      signalId: signal.signalId,
+      strategyId: signal.strategyId,
+      strategyVersion: signal.strategyVersion,
+      timeframe: signal.timeframe,
     });
     state.trades.unshift({
       id: tradeId(), source: signal.source, symbol: signal.symbol, side: 'BUY',
       quantity, price, notionalUsd: notional, feeUsd: fee, realizedPnlUsd: -fee,
       reason: 'SIGNAL', timestamp: new Date().toISOString(),
+      signalId: signal.signalId,
+      strategyId: signal.strategyId,
+      strategyVersion: signal.strategyVersion,
+      timeframe: signal.timeframe,
     });
     state.trades = state.trades.slice(0, 2_000);
     writeState(state);
@@ -191,6 +218,21 @@ export class FrameworkPaperStore {
     }));
     const currentEquity = equity(state);
     if (currentEquity <= state.startingCash * (1 - MAX_DRAWDOWN_FRACTION)) state.halted = true;
+    const now = new Date();
+    const date = now.toISOString().slice(0, 10);
+    const latest = state.dailyEquitySnapshots[state.dailyEquitySnapshots.length - 1];
+    if (latest?.date === date) {
+      latest.timestamp = now.toISOString();
+      latest.equityUsd = currentEquity;
+      latest.cashUsd = state.cashUsd;
+      latest.openPositionCount = state.positions.length;
+    } else {
+      state.dailyEquitySnapshots.push({
+        date, timestamp: now.toISOString(), equityUsd: currentEquity,
+        cashUsd: state.cashUsd, openPositionCount: state.positions.length,
+      });
+      state.dailyEquitySnapshots = state.dailyEquitySnapshots.slice(-3_650);
+    }
     writeState(state);
     return { ...this.getState(), marks: updates };
   }
@@ -209,6 +251,10 @@ export class FrameworkPaperStore {
       id: tradeId(), source: closed.source, symbol: closed.symbol, side: 'SELL',
       quantity: closed.quantity, price, notionalUsd: proceeds, feeUsd: fee,
       realizedPnlUsd: pnl, reason, timestamp: new Date().toISOString(),
+      signalId: closed.signalId,
+      strategyId: closed.strategyId,
+      strategyVersion: closed.strategyVersion,
+      timeframe: closed.timeframe,
     });
     state.trades = state.trades.slice(0, 2_000);
   }

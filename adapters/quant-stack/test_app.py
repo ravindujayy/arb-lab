@@ -440,3 +440,10 @@ def test_pairs_backtest_reports_subwindow_regime_diagnostics():
     assert metrics["p90ReferenceAnnualizedVolatility"] >= metrics["medianReferenceAnnualizedVolatility"]
     assert metrics["medianAbsoluteReferenceTrendScore"] >= 0
     assert 0 <= metrics["positiveReferenceTrendWindowsPct"] <= 100
+    buckets = metrics["conditionalNetPerformanceByReferenceVolatility"]
+    assert set(buckets) == {"low", "medium", "high"}
+    assert sum(bucket["bars"] for bucket in buckets.values()) == response.json()["barsEvaluated"]
+    for bucket in buckets.values():
+        if bucket["bars"]:
+            assert bucket["compoundedNetReturnPct"] is not None
+            assert 0 <= bucket["positiveNetBarsPct"] <= 100

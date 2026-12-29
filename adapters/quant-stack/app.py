@@ -236,6 +236,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
     max_drawdown = 0.0
     equity_curve = []
     period_returns = []
+    volatility_bucket_labels = []
     completed_trades = []
     active_trade_return = 0.0
     trade_count = 0
@@ -263,6 +264,16 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         hist_b = b[i - req.lookback:i]
         # Market-condition proxies are computed strictly from the trailing reference series.
         reference_volatility, reference_trend_score = _market_condition_diagnostics(hist_b, periods_per_year)
+        # Assign low/medium/high buckets using only volatility observations from earlier decision windows.
+        prior_volatility_values = np.asarray(reference_annualized_volatilities, dtype=float)
+        prior_volatility_values = prior_volatility_values[np.isfinite(prior_volatility_values)]
+        if np.isfinite(reference_volatility) and len(prior_volatility_values) >= 30:
+            lower_cut = float(np.quantile(prior_volatility_values, 1.0 / 3.0))
+            upper_cut = float(np.quantile(prior_volatility_values, 2.0 / 3.0))
+            volatility_bucket = "low" if reference_volatility <= lower_cut else ("high" if reference_volatility >= upper_cut else "medium")
+        else:
+            volatility_bucket = "medium"  # deterministic warm-up/fallback bucket
+        volatility_bucket_labels.append(volatility_bucket)
         reference_annualized_volatilities.append(reference_volatility)
         reference_trend_scores.append(reference_trend_score)
         # Regime diagnostics partition only this pre-decision trailing window.
@@ -376,6 +387,22 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
         position = 0
 
     returns_array = np.asarray(period_returns, dtype=float)
+    volatility_bucket_metrics = {}
+    for bucket_name in ("low", "medium", "high"):
+        bucket_returns = returns_array[np.asarray(volatility_bucket_labels) == bucket_name]
+        if len(bucket_returns):
+            bucket_equity = float(np.prod(1.0 + bucket_returns))
+            volatility_bucket_metrics[bucket_name] = {
+                "bars": int(len(bucket_returns)),
+                "compoundedNetReturnPct": (bucket_equity - 1.0) * 100.0,
+                "meanNetReturnPctPerBar": float(np.mean(bucket_returns) * 100.0),
+                "positiveNetBarsPct": float(np.mean(bucket_returns > 0) * 100.0),
+            }
+        else:
+            volatility_bucket_metrics[bucket_name] = {
+                "bars": 0, "compoundedNetReturnPct": None,
+                "meanNetReturnPctPerBar": None, "positiveNetBarsPct": None,
+            }
     if len(returns_array) < 30:
         raise ValueError("Insufficient out-of-sample bars after warm-up")
     mean_return = float(np.mean(returns_array))
@@ -433,6 +460,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "p90ReferenceAnnualizedVolatility": float(np.nanpercentile(reference_annualized_volatilities, 90)) if np.isfinite(reference_annualized_volatilities).any() else None,
             "medianAbsoluteReferenceTrendScore": float(np.nanmedian(np.abs(reference_trend_scores))) if np.isfinite(reference_trend_scores).any() else None,
             "positiveReferenceTrendWindowsPct": float(np.mean(np.asarray(reference_trend_scores)[np.isfinite(reference_trend_scores)] > 0) * 100.0) if np.isfinite(reference_trend_scores).any() else None,
+            "conditionalNetPerformanceByReferenceVolatility": volatility_bucket_metrics,
             "endingEquityFromOne": final_equity,
         },
         "equityCurve": [float(x) for x in equity_curve[-500:]],

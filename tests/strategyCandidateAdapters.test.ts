@@ -7,6 +7,7 @@ import {
   type ResearchValidationAttestation,
 } from '../server/integrations/strategyCandidateAdapters.ts';
 import type { WalkForwardReport } from '../server/integrations/walkForwardValidation.ts';
+import { evaluateStrategyCandidate } from '../server/integrations/strategyEvaluation.ts';
 
 const attestation: ResearchValidationAttestation = {
   costsIncluded: true, outOfSamplePassed: true, adverseCostStressPassed: true,
@@ -59,6 +60,10 @@ test('Howtrader duration comes from its own totalDays and no profit factor is ad
   }, identity, attestation, walkForward(identity.candidateId, identity.strategyVersion, 180));
   assert.equal(result.testDays, 180);
   assert.equal(result.profitFactor, undefined);
+  const evaluation = evaluateStrategyCandidate(result);
+  assert.equal(evaluation.eligibleForHumanReview, false);
+  assert.equal(evaluation.executionAllowed, false);
+  assert.match(evaluation.rejectionReasons.join(' '), /Evidence schema/);
 });
 
 test('rejects a walk-forward report belonging to a different candidate or version', () => {

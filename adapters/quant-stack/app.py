@@ -401,6 +401,21 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
                 "meanNetReturnPctPerBar": float(np.mean(trend_returns) * 100.0),
                 "positiveNetBarsPct": float(np.mean(trend_returns > 0) * 100.0),
             }
+        else:
+            trend_direction_metrics[trend_name] = {
+                "bars": 0, "compoundedNetReturnPct": None,
+                "meanNetReturnPctPerBar": None, "positiveNetBarsPct": None,
+            }
+    for trend_name in ("positive", "negative", "flat"):
+        trend_returns = returns_array[np.asarray(trend_direction_labels) == trend_name]
+        if len(trend_returns):
+            trend_equity = float(np.prod(1.0 + trend_returns))
+            trend_direction_metrics[trend_name] = {
+                "bars": int(len(trend_returns)),
+                "compoundedNetReturnPct": (trend_equity - 1.0) * 100.0,
+                "meanNetReturnPctPerBar": float(np.mean(trend_returns) * 100.0),
+                "positiveNetBarsPct": float(np.mean(trend_returns > 0) * 100.0),
+            }
 
     volatility_bucket_metrics = {}
     for bucket_name in ("low", "medium", "high"):
@@ -476,7 +491,7 @@ def _run_pairs_backtest(req: PairsBacktestRequest) -> dict:
             "medianAbsoluteReferenceTrendScore": float(np.nanmedian(np.abs(reference_trend_scores))) if np.isfinite(reference_trend_scores).any() else None,
             "positiveReferenceTrendWindowsPct": float(np.mean(np.asarray(reference_trend_scores)[np.isfinite(reference_trend_scores)] > 0) * 100.0) if np.isfinite(reference_trend_scores).any() else None,
             "conditionalNetPerformanceByReferenceVolatility": volatility_bucket_metrics,
-        "conditionalNetPerformanceByReferenceTrendDirection": trend_direction_metrics,
+                    "conditionalNetPerformanceByReferenceTrendDirection": trend_direction_metrics,
             "endingEquityFromOne": final_equity,
         },
         "equityCurve": [float(x) for x in equity_curve[-500:]],
